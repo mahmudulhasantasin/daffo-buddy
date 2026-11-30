@@ -29,10 +29,20 @@ mcp_app = create_mcp_server()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    import asyncio
+    from bot.main import start_bot_polling, stop_bot_polling
+
     logger.info(f"Starting {APP_NAME} v{APP_VERSION}...")
-    async with mcp_app.session_manager.run():
-        yield
-    logger.info("Server shutting down.")
+    # Start Telegram Bot in background asyncio task
+    bot_task = asyncio.create_task(start_bot_polling())
+
+    try:
+        async with mcp_app.session_manager.run():
+            yield
+    finally:
+        await stop_bot_polling()
+        bot_task.cancel()
+        logger.info("Server shutting down.")
 
 
 def create_app() -> FastAPI:
