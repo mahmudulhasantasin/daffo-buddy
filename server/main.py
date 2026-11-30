@@ -125,11 +125,35 @@ def create_app() -> FastAPI:
         if not verify_signed_url(file_id, exp, sig):
             raise HTTPException(status_code=403, detail="Invalid or expired preview link.")
         f = repo.get_file_by_id(file_id)
-        if not f or f["mime_type"] != "application/pdf":
-            raise HTTPException(status_code=404, detail="PDF file not found.")
-        pdf_bytes = await fetch_telegram_file_bytes(f["telegram_file_id"])
-        png_bytes, p_num, total = render_pdf_page_to_png(pdf_bytes, page_number, scale)
-        return Response(content=png_bytes, media_type="image/png", headers={
+        if not f:
+            raise HTTPException(status_code=404, detail="File not found.")
+        file_bytes = await fetch_telegram_file_bytes(f["telegram_file_id"])
+
+        if f["mime_type"] == "application/pdf":
+            png_bytes, p_num, total = render_pdf_page_to_png(file_bytes, page_number, scale)
+            media_type = "image/png"
+        elif "presentation" in f["mime_type"] or f["mime_type"] == "application/vnd.ms-powerpoint":
+            from pptx import Presentation
+            import io
+            prs = Presentation(io.BytesIO(file_bytes))
+            total = len(prs.slides)
+            if page_number < 1 or page_number > total:
+                raise HTTPException(status_code=400, detail=f"Slide out of range (1-{total})")
+            slide = prs.slides[page_number - 1]
+            png_bytes = None
+            media_type = "image/png"
+            for shape in slide.shapes:
+                if hasattr(shape, "image"):
+                    png_bytes = shape.image.blob
+                    media_type = shape.image.content_type or "image/png"
+                    break
+            if not png_bytes:
+                raise HTTPException(status_code=404, detail="No image found on this slide.")
+            p_num = page_number
+        else:
+            raise HTTPException(status_code=400, detail="Preview only supported for PDF and PPTX files.")
+
+        return Response(content=png_bytes, media_type=media_type, headers={
             "X-Total-Pages": str(total), "X-Current-Page": str(p_num),
             "Cache-Control": "public, max-age=120",
         })
@@ -301,8 +325,24 @@ def create_app() -> FastAPI:
             try:
                 file_bytes = await fetch_telegram_file_bytes(f["telegram_file_id"])
                 extracted = extract_text(file_bytes, f["mime_type"])
-                info["full_text"] = extracted
-                info["delivery_method"] = "full_text_extraction"
+                if extracted:
+                    info["full_text"] = extracted
+                    info["delivery_method"] = "full_text_extraction"
+                else:
+                    if "presentation" in f["mime_type"] or f["mime_type"] == "application/vnd.ms-powerpoint":
+                        from pptx import Presentation
+                        import io
+                        prs = Presentation(io.BytesIO(file_bytes))
+                        total_slides = len(prs.slides)
+                        info["delivery_method"] = "slide_images"
+                        info["total_slides"] = total_slides
+                        info["note"] = (
+                            f"This PPTX presentation has {total_slides} slide images. "
+                            f"Use the preview page endpoint or 'preview_file_page' tool with page_number (1 to {total_slides}) "
+                            "to view each slide image directly and explain its contents."
+                        )
+                    else:
+                        info["delivery_method"] = "download_url"
             except Exception as e:
                 info["extraction_error"] = str(e)
         else:

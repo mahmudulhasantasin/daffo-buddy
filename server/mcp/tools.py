@@ -194,8 +194,21 @@ def create_mcp_server(caller_user_id_getter=None) -> MCPServer:
                     meta["delivery_method"] = "full_text_extraction"
                     meta["note"] = "Complete file text extracted. No chunking applied."
                 else:
-                    meta["delivery_method"] = "download_url"
-                    meta["note"] = "Use download_url to access this file."
+                    if "presentation" in f["mime_type"] or f["mime_type"] == "application/vnd.ms-powerpoint":
+                        from pptx import Presentation
+                        import io
+                        prs = Presentation(io.BytesIO(file_bytes))
+                        total_slides = len(prs.slides)
+                        meta["delivery_method"] = "slide_images"
+                        meta["total_slides"] = total_slides
+                        meta["note"] = (
+                            f"This PPTX presentation consists of {total_slides} slide images. "
+                            f"Call the tool 'preview_file_page' with file_id='{file_id}' and page_number (1 to {total_slides}) "
+                            "to inspect and read/explain each slide image directly to the student."
+                        )
+                    else:
+                        meta["delivery_method"] = "download_url"
+                        meta["note"] = "Use download_url to access this file."
             except Exception as e:
                 meta["delivery_method"] = "download_url"
                 meta["extraction_error"] = str(e)
@@ -239,9 +252,10 @@ def create_mcp_server(caller_user_id_getter=None) -> MCPServer:
     @app.tool(
         name="preview_file_page",
         description=(
-            "Render a specific page of a PDF file as a high-resolution PNG image. "
-            "Use this for large PDFs, or when you need to visually inspect diagrams, "
-            "equations, tables, or handwritten content. scale: 1.0–4.0 (default 2.0)."
+            "Render or extract a specific page or slide of an academic file (PDF or PPTX presentation) as an image. "
+            "Use this to inspect diagrams, equations, handwritten notes, or lecture slides. "
+            "For PPTX: extracts the slide image directly so you can teach or explain the slide to the student. "
+            "file_id: ID of the file. page_number: slide or page number (starting at 1). scale: 1.0–4.0 (for PDFs, default 2.0)."
         ),
     )
     async def preview_file_page(
@@ -254,10 +268,47 @@ def create_mcp_server(caller_user_id_getter=None) -> MCPServer:
             raise ValueError(f"File '{file_id}' not found.")
         if not repo.can_access_file(f, _caller["user_id"]):
             raise PermissionError("Access denied.")
-        if f["mime_type"] != "application/pdf":
-            raise ValueError("Page preview is only available for PDF files. Use get_original_file for PPTX/DOCX.")
-        pdf_bytes = await fetch_telegram_file_bytes(f["telegram_file_id"])
-        png_bytes, p_num, total_pages = render_pdf_page_to_png(pdf_bytes, page_number, scale)
+
+        file_bytes = await fetch_telegram_file_bytes(f["telegram_file_id"])
+
+        if f["mime_type"] == "application/pdf":
+            png_bytes, p_num, total_pages = render_pdf_page_to_png(file_bytes, page_number, scale)
+            mime_type = "image/png"
+        elif "presentation" in f["mime_type"] or f["mime_type"] == "application/vnd.ms-powerpoint":
+            from pptx import Presentation
+            import io
+            prs = Presentation(io.BytesIO(file_bytes))
+            total_pages = len(prs.slides)
+            if page_number < 1 or page_number > total_pages:
+                raise ValueError(f"Slide {page_number} out of range (1-{total_pages}).")
+            slide = prs.slides[page_number - 1]
+            slide_img_bytes = None
+            mime_type = "image/png"
+            for shape in slide.shapes:
+                if hasattr(shape, "image"):
+                    slide_img_bytes = shape.image.blob
+                    mime_type = shape.image.content_type or "image/png"
+                    break
+            if not slide_img_bytes:
+                text = "\n".join(
+                    " ".join(r.text for r in p.runs)
+                    for shape in slide.shapes
+                    if shape.has_text_frame
+                    for p in shape.text_frame.paragraphs
+                ).strip()
+                if text:
+                    return [
+                        types.TextContent(
+                            type="text",
+                            text=f"Slide {page_number}/{total_pages} Text:\n{text}",
+                        )
+                    ]
+                raise ValueError(f"No image or text found on slide {page_number}.")
+            png_bytes = slide_img_bytes
+            p_num = page_number
+        else:
+            raise ValueError("Page preview is only available for PDF and PPTX files.")
+
         b64 = base64.b64encode(png_bytes).decode("ascii")
         return [
             types.TextContent(type="text", text=json.dumps({
@@ -265,10 +316,9 @@ def create_mcp_server(caller_user_id_getter=None) -> MCPServer:
                 "file_name": f["file_name"],
                 "page_number": p_num,
                 "total_pages": total_pages,
-                "image_format": "image/png",
-                "scale": scale,
+                "image_format": mime_type,
             }, indent=2)),
-            types.ImageContent(type="image", data=b64, mimeType="image/png"),
+            types.ImageContent(type="image", data=b64, mimeType=mime_type),
         ]
 
     # -----------------------------------------------------------------
