@@ -1,0 +1,292 @@
+"""OAuth 2.1 + PKCE Authorization Server endpoints.
+
+Flow:
+  1. AI Client (ChatGPT/Gemini) discovers /.well-known/oauth-protected-resource
+  2. Client redirects user to GET /oauth/authorize?state=...&code_challenge=...
+  3. User enters Knowledge ID → Bot sends Telegram Approve message
+  4. User taps Approve in Telegram (bot handler updates DB)
+  5. This page polls DB → redirects client with ?code=... on approval
+  6. Client POSTs /oauth/token with code + verifier → gets JWT access + refresh tokens
+"""
+import hashlib
+import base64
+import secrets
+import logging
+from datetime import datetime, timezone, timedelta
+from typing import Optional
+from fastapi import APIRouter, Request, Form, Query, HTTPException
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from jose import jwt
+from database import repository as repo
+from config import (
+    PUBLIC_BASE_URL, JWT_SECRET, JWT_ALGORITHM,
+    JWT_ACCESS_TOKEN_EXPIRE, JWT_REFRESH_TOKEN_EXPIRE
+)
+
+logger = logging.getLogger("daffo.oauth")
+router = APIRouter(prefix="/oauth", tags=["OAuth 2.1"])
+
+# ---- Discovery documents ----------------------------------------
+
+@router.get("/.well-known/oauth-protected-resource", include_in_schema=False)
+async def oauth_protected_resource():
+    return {
+        "resource": f"{PUBLIC_BASE_URL}/mcp",
+        "authorization_servers": [f"{PUBLIC_BASE_URL}"],
+    }
+
+
+@router.get("/.well-known/oauth-authorization-server", include_in_schema=False)
+async def oauth_authorization_server():
+    return {
+        "issuer": PUBLIC_BASE_URL,
+        "authorization_endpoint": f"{PUBLIC_BASE_URL}/oauth/authorize",
+        "token_endpoint": f"{PUBLIC_BASE_URL}/oauth/token",
+        "token_endpoint_auth_methods_supported": ["none"],
+        "grant_types_supported": ["authorization_code", "refresh_token"],
+        "code_challenge_methods_supported": ["S256"],
+        "response_types_supported": ["code"],
+        "scopes_supported": ["read"],
+        "registration_endpoint": f"{PUBLIC_BASE_URL}/oauth/register",
+    }
+
+
+# Dynamic Client Registration (ChatGPT requirement)
+@router.post("/register", include_in_schema=False)
+async def dynamic_client_registration(request: Request):
+    body = await request.json()
+    client_id = secrets.token_urlsafe(16)
+    return JSONResponse({
+        "client_id": client_id,
+        "client_id_issued_at": int(datetime.now(timezone.utc).timestamp()),
+        "redirect_uris": body.get("redirect_uris", []),
+        "grant_types": ["authorization_code", "refresh_token"],
+        "token_endpoint_auth_method": "none",
+    })
+
+
+# ---- Authorization endpoint (shows Approve page) ----------------
+
+AUTHORIZE_PAGE = """
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Daffo Buddy — Connect AI</title>
+<style>
+  body {{ font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+         background: #f0f4f8; display:flex; justify-content:center; align-items:center;
+         min-height:100vh; margin:0; }}
+  .card {{ background:#fff; border-radius:16px; padding:40px; max-width:400px; width:90%;
+           box-shadow:0 4px 24px rgba(0,0,0,0.10); text-align:center; }}
+  .logo {{ font-size:48px; margin-bottom:8px; }}
+  h1 {{ font-size:22px; color:#1a202c; margin:0 0 6px; }}
+  p  {{ color:#718096; font-size:14px; margin:0 0 24px; }}
+  .client-badge {{ background:#EBF8FF; color:#2B6CB0; border-radius:8px;
+                   padding:8px 16px; font-size:13px; font-weight:600; margin-bottom:20px; display:inline-block; }}
+  input {{ width:100%; padding:12px 16px; border:2px solid #E2E8F0; border-radius:10px;
+           font-size:15px; outline:none; box-sizing:border-box; margin-bottom:14px; }}
+  input:focus {{ border-color:#4299E1; }}
+  button {{ width:100%; padding:13px; background:#3182CE; color:#fff; border:none;
+            border-radius:10px; font-size:15px; font-weight:600; cursor:pointer; }}
+  button:hover {{ background:#2B6CB0; }}
+  .steps {{ text-align:left; background:#F7FAFC; border-radius:10px;
+            padding:14px 18px; margin-bottom:20px; font-size:13px; color:#4A5568; }}
+  .steps li {{ margin-bottom:5px; }}
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="logo">🤖</div>
+  <h1>Daffo Buddy</h1>
+  <p>Connect your AI assistant to your academic files</p>
+  <div class="client-badge">🔗 Connecting: {client_name}</div>
+  <div class="steps">
+    <ol>
+      <li>Enter your <strong>Knowledge ID</strong> below</li>
+      <li>Check Telegram for a confirmation message</li>
+      <li>Tap <strong>✅ Allow Access</strong> in Telegram</li>
+    </ol>
+  </div>
+  <form method="POST" action="/oauth/authorize">
+    <input type="hidden" name="state" value="{state}">
+    <input type="text" name="knowledge_id" placeholder="Your Knowledge ID (e.g. UNI-A8F21)"
+           autocomplete="off" autocapitalize="characters" required>
+    <button type="submit">Send Telegram Approval →</button>
+  </form>
+</div>
+</body>
+</html>
+"""
+
+WAITING_PAGE = """
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Daffo Buddy — Waiting for Approval</title>
+<meta http-equiv="refresh" content="3">
+<style>
+  body {{ font-family:-apple-system,sans-serif; background:#f0f4f8;
+         display:flex; justify-content:center; align-items:center; min-height:100vh; }}
+  .card {{ background:#fff; border-radius:16px; padding:40px; max-width:400px; width:90%;
+           text-align:center; box-shadow:0 4px 24px rgba(0,0,0,0.10); }}
+  .spinner {{ font-size:48px; animation:spin 2s linear infinite; display:inline-block; }}
+  @keyframes spin {{ from{{transform:rotate(0deg)}} to{{transform:rotate(360deg)}} }}
+  h2 {{ color:#1a202c; }}
+  p {{ color:#718096; font-size:14px; }}
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="spinner">📱</div>
+  <h2>Waiting for your approval...</h2>
+  <p>Open <strong>Telegram</strong> and tap <strong>✅ Allow Access</strong><br>
+  in the message from Daffo Buddy Bot.<br><br>
+  This page will refresh automatically.</p>
+</div>
+</body>
+</html>
+"""
+
+
+@router.get("/authorize")
+async def authorize_get(
+    request: Request,
+    state: str = Query(...),
+    code_challenge: str = Query(...),
+    code_challenge_method: str = Query("S256"),
+    client_id: str = Query("unknown"),
+    redirect_uri: str = Query(...),
+    scope: str = Query("read"),
+    response_type: str = Query("code"),
+):
+    if code_challenge_method != "S256":
+        raise HTTPException(status_code=400, detail="Only S256 PKCE is supported.")
+    repo.create_oauth_session(
+        state=state,
+        code_challenge=code_challenge,
+        client_id=client_id,
+        redirect_uri=redirect_uri,
+        scope=scope,
+    )
+    client_name = client_id.replace("_", " ").title()
+    return HTMLResponse(AUTHORIZE_PAGE.format(state=state, client_name=client_name))
+
+
+@router.post("/authorize")
+async def authorize_post(
+    state: str = Form(...),
+    knowledge_id: str = Form(...),
+):
+    """User submitted the Knowledge ID form → find them → send Telegram approval."""
+    from server.services.telegram import send_oauth_approval_to_user
+
+    session = repo.get_oauth_session(state)
+    if not session or session["status"] != "pending":
+        raise HTTPException(status_code=400, detail="Invalid or expired authorization request.")
+
+    kb = repo.get_knowledge_base_by_kid(knowledge_id.strip().upper())
+    if not kb:
+        return HTMLResponse(
+            AUTHORIZE_PAGE.format(state=state, client_name=session["client_id"]).replace(
+                "</form>", "<p style='color:red'>❌ Knowledge ID not found. Please check and try again.</p></form>"
+            )
+        )
+
+    # Notify Telegram user
+    msg_id = await send_oauth_approval_to_user(
+        user_id_in_db=kb["owner_id"],
+        state=state,
+        client_id=session["client_id"],
+    )
+    # Store knowledge_id in session for polling
+    from supabase import create_client
+    from config import SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
+    db = create_client(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
+    db.table("oauth_sessions").update({
+        "knowledge_id": kb["knowledge_id"],
+    }).eq("state", state).execute()
+
+    return HTMLResponse(WAITING_PAGE)
+
+
+@router.get("/authorize/status")
+async def authorize_status(state: str = Query(...)):
+    """Polled by /authorize waiting page — returns redirect URL when approved."""
+    session = repo.get_oauth_session(state)
+    if not session:
+        return JSONResponse({"status": "not_found"})
+    if session["status"] == "approved" and session.get("code"):
+        redirect = f"{session['redirect_uri']}?code={session['code']}&state={state}"
+        return JSONResponse({"status": "approved", "redirect": redirect})
+    return JSONResponse({"status": session["status"]})
+
+
+# ---- Token endpoint ---------------------------------------------
+
+def _make_access_token(user_id: str, kb_id: str, scope: str) -> str:
+    now = datetime.now(timezone.utc)
+    payload = {
+        "sub": user_id,
+        "kb_id": kb_id,
+        "scope": scope,
+        "iat": int(now.timestamp()),
+        "exp": int((now + timedelta(seconds=JWT_ACCESS_TOKEN_EXPIRE)).timestamp()),
+    }
+    return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGORITHM)
+
+
+def _verify_pkce(code_verifier: str, code_challenge: str) -> bool:
+    digest = hashlib.sha256(code_verifier.encode()).digest()
+    computed = base64.urlsafe_b64encode(digest).rstrip(b"=").decode()
+    return computed == code_challenge
+
+
+@router.post("/token")
+async def token_endpoint(
+    grant_type: str = Form(...),
+    code: Optional[str] = Form(None),
+    code_verifier: Optional[str] = Form(None),
+    redirect_uri: Optional[str] = Form(None),
+    refresh_token: Optional[str] = Form(None),
+    client_id: str = Form("unknown"),
+):
+    if grant_type == "authorization_code":
+        if not code or not code_verifier:
+            raise HTTPException(status_code=400, detail="code and code_verifier required.")
+        session = repo.use_oauth_code(code)
+        if not session:
+            raise HTTPException(status_code=400, detail="Invalid or already used authorization code.")
+        if not _verify_pkce(code_verifier, session["code_challenge"]):
+            raise HTTPException(status_code=400, detail="PKCE verification failed.")
+        kb = repo.get_knowledge_base_by_kid(session["knowledge_id"])
+        user_id = kb["owner_id"]
+        kb_id = kb["id"]
+        scope = session["scope"]
+
+    elif grant_type == "refresh_token":
+        if not refresh_token:
+            raise HTTPException(status_code=400, detail="refresh_token required.")
+        record = repo.validate_refresh_token(refresh_token)
+        if not record:
+            raise HTTPException(status_code=401, detail="Invalid or expired refresh token.")
+        user_id = record["user_id"]
+        kb_id = record["knowledge_base_id"]
+        scope = record["scope"]
+
+    else:
+        raise HTTPException(status_code=400, detail=f"Unsupported grant_type: {grant_type}")
+
+    access_token = _make_access_token(user_id, kb_id, scope)
+    new_refresh = secrets.token_urlsafe(48)
+    repo.save_refresh_token(user_id, kb_id, client_id, scope, new_refresh)
+
+    return {
+        "access_token": access_token,
+        "token_type": "Bearer",
+        "expires_in": JWT_ACCESS_TOKEN_EXPIRE,
+        "refresh_token": new_refresh,
+        "scope": scope,
+    }
