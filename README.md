@@ -73,7 +73,8 @@
    https://daffo-buddy.onrender.com/mcp
    ```
    *(যদি ক্লায়েন্ট SSE চায়, তবে `https://daffo-buddy.onrender.com/sse` দিন)*
-3. কানেক্ট করার সময় Telegram-এ একটি নোটিফিকেশন আসবে—সেখানে **Approve** বাটনে ক্লিক করলেই এক্সেস কনফার্ম হয়ে যাবে।
+3. কানেক্ট করার সময় একটি ব্রাউজার পেজ ওপেন হবে—সেখানে আপনার **Knowledge ID** (যেমন: `UNI-ICM9V`) লিখে **"Send Telegram Approval →"** বাটনে ক্লিক করুন।
+4. সাথে সাথে Telegram বটে একটি নোটিফিকেশন আসবে—সেখানে **✅ Allow Access** বাটনে ক্লিক করলেই এক্সেস কনফার্ম হয়ে যাবে এবং ChatGPT-র সাথে কানেক্ট হয়ে যাবে।
 
 #### অপশন ২: ChatGPT Custom GPT Actions (Web & Mobile)
 1. [ChatGPT GPT Editor](https://chatgpt.com/gpts/editor)-এ যান।
@@ -82,7 +83,8 @@
    ```text
    https://daffo-buddy.onrender.com/openapi.json
    ```
-4. Authentication টাইপ `OAuth` সিলেক্ট করুন এবং সেভ করুন।
+4. Authentication টাইপ **OAuth** সিলেক্ট করুন এবং সেভ করুন।
+5. প্রথমবার ব্যবহারের সময় চ্যাটে লগইন করতে বললে ব্রাউজারে আপনার **Knowledge ID** (যেমন: `UNI-ICM9V`) দিয়ে Telegram-এ **Approve** করে নিলেই সারা জীবনের জন্য কানেক্টেড থাকবে।
 
 #### অপশন ৩: Google Gemini (Gemini CLI / AI Studio / Extensions)
 1. **Gemini CLI**-এর ক্ষেত্রে আপনার কনফিগারেশন ফাইলে MCP সার্ভার হিসেবে যোগ করুন:
