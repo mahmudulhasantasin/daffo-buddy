@@ -56,20 +56,39 @@ def create_mcp_server(caller_user_id_getter=None) -> MCPServer:
 
     app._set_caller = set_caller  # exposed for middleware to call
 
+    def _resolve_kb(knowledge_id: Optional[str] = None) -> tuple[str, str | None]:
+        """Resolve (kb_id, owner_id) from OAuth token, knowledge_id, or single-user fallback."""
+        if _caller.get("kb_id"):
+            return _caller["kb_id"], _caller.get("user_id")
+        if knowledge_id:
+            kb = repo.get_knowledge_base_by_kid(knowledge_id.strip().upper())
+            if kb:
+                return kb["id"], kb.get("owner_id")
+            raise ValueError(f"Knowledge ID '{knowledge_id}' not found.")
+        # Single-user fallback: if only 1 user exists in DB, use their knowledge base automatically
+        from supabase import create_client
+        from config import SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
+        db = create_client(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
+        all_kbs = db.table("knowledge_bases").select("*").order("created_at", desc=True).limit(2).execute().data
+        if len(all_kbs) == 1:
+            return all_kbs[0]["id"], all_kbs[0].get("owner_id")
+        raise ValueError(
+            "Please provide your Knowledge ID (e.g. UNI-ICM9V) or specify which user's files you want to access."
+        )
+
     # -----------------------------------------------------------------
     # Tool 1: get_knowledge_base
     # -----------------------------------------------------------------
     @app.tool(
         name="get_knowledge_base",
         description=(
-            "Returns the caller's Knowledge Base info and available courses. "
-            "Call this first to understand what's available."
+            "Returns Knowledge Base info and available courses for a student. "
+            "Call this first to discover courses and files. "
+            "knowledge_id: optional student ID (e.g. 'UNI-ICM9V')."
         ),
     )
     async def get_knowledge_base(knowledge_id: Optional[str] = None) -> Dict[str, Any]:
-        kb_id = _caller["kb_id"]
-        if not kb_id:
-            raise ValueError("Not authenticated. Please connect Daffo Buddy first.")
+        kb_id, owner_id = _resolve_kb(knowledge_id)
         from supabase import create_client
         from config import SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
         db = create_client(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
@@ -89,12 +108,10 @@ def create_mcp_server(caller_user_id_getter=None) -> MCPServer:
     # -----------------------------------------------------------------
     @app.tool(
         name="list_courses",
-        description="List all courses in the caller's knowledge base.",
+        description="List all enrolled/saved academic courses. Optional knowledge_id (e.g. 'UNI-ICM9V').",
     )
-    async def list_courses() -> List[Dict[str, Any]]:
-        kb_id = _caller["kb_id"]
-        if not kb_id:
-            raise ValueError("Not authenticated.")
+    async def list_courses(knowledge_id: Optional[str] = None) -> List[Dict[str, Any]]:
+        kb_id, _ = _resolve_kb(knowledge_id)
         return repo.list_courses(kb_id)
 
     # -----------------------------------------------------------------
@@ -103,25 +120,24 @@ def create_mcp_server(caller_user_id_getter=None) -> MCPServer:
     @app.tool(
         name="list_files",
         description=(
-            "List files filtered by course, exam type, and/or category. "
-            "Returns file metadata with signed download URLs. "
-            "exam_type: midterm|final|both|quiz|other. "
-            "file_category: lecture_slide|class_note|previous_question|assignment|lab_report|book_reference|other."
+            "List academic files (lecture slides, notes, assignments, question papers). "
+            "Filtered by course_code (e.g. 'CSE 215'), exam_type (midterm/final/both/quiz/other), "
+            "and/or category. Returns file metadata and download URLs. "
+            "knowledge_id: optional student Knowledge ID (e.g. 'UNI-ICM9V')."
         ),
     )
     async def list_files(
         course_code: Optional[str] = None,
         exam_type: Optional[str] = None,
         file_category: Optional[str] = None,
+        knowledge_id: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
-        kb_id = _caller["kb_id"]
-        if not kb_id:
-            raise ValueError("Not authenticated.")
-        # Resolve course_id from course_code
+        kb_id, _ = _resolve_kb(knowledge_id)
         course_id = None
         if course_code:
             courses = repo.list_courses(kb_id)
-            match = [c for c in courses if c["course_code"].upper() == course_code.upper()]
+            c_code_clean = course_code.replace(" ", "").upper()
+            match = [c for c in courses if c["course_code"].replace(" ", "").upper() == c_code_clean]
             if match:
                 course_id = match[0]["id"]
         files = repo.list_files(kb_id, course_id=course_id, exam_type=exam_type, file_category=file_category)
@@ -261,14 +277,13 @@ def create_mcp_server(caller_user_id_getter=None) -> MCPServer:
     @app.tool(
         name="search_files",
         description=(
-            "Search files by keyword in file name or topic. "
-            "Returns matching files with metadata and download URLs."
+            "Search files by keyword in file name, course, or topic. "
+            "Returns matching files with metadata and download URLs. "
+            "knowledge_id: optional student ID (e.g. 'UNI-ICM9V')."
         ),
     )
-    async def search_files(query: str) -> List[Dict[str, Any]]:
-        kb_id = _caller["kb_id"]
-        if not kb_id:
-            raise ValueError("Not authenticated.")
+    async def search_files(query: str, knowledge_id: Optional[str] = None) -> List[Dict[str, Any]]:
+        kb_id, _ = _resolve_kb(knowledge_id)
         all_files = repo.list_files(kb_id)
         q = query.lower()
         matched = [

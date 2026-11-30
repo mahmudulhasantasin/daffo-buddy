@@ -129,6 +129,54 @@ def create_app() -> FastAPI:
             "Cache-Control": "public, max-age=120",
         })
 
+    class MCPPathMiddleware:
+        def __init__(self, app):
+            self.app = app
+
+        async def __call__(self, scope, receive, send):
+            if scope.get("type") != "http":
+                await self.app(scope, receive, send)
+                return
+
+            path = scope.get("path", "")
+            method = scope.get("method", "GET")
+
+            if path in ("/mcp", "/sse"):
+                if method == "HEAD":
+                    await Response(status_code=status.HTTP_200_OK)(scope, receive, send)
+                    return
+
+                if path == "/mcp" and method == "GET":
+                    header_names = {k.lower() for k, _ in scope.get("headers", [])}
+                    is_mcp_client = (
+                        b"mcp-protocol-version" in header_names
+                        or b"mcp-session-id" in header_names
+                    )
+                    if not is_mcp_client:
+                        query = scope.get("query_string", b"").decode("latin-1")
+                        target = "/sse/" + (f"?{query}" if query else "")
+                        await RedirectResponse(
+                            url=target, status_code=status.HTTP_307_TEMPORARY_REDIRECT
+                        )(scope, receive, send)
+                        return
+
+                scope = dict(scope)
+                scope["path"] = path + "/"
+                scope["raw_path"] = scope["path"].encode("latin-1")
+                await self.app(scope, receive, send)
+                return
+
+            if path == "/sse/messages":
+                scope = dict(scope)
+                scope["path"] = "/sse/messages/"
+                scope["raw_path"] = b"/sse/messages/"
+                await self.app(scope, receive, send)
+                return
+
+            await self.app(scope, receive, send)
+
+    app.add_middleware(MCPPathMiddleware)
+
     # -----------------------------------------------------------------
     # MCP — Auth middleware: inject caller into MCP context
     # -----------------------------------------------------------------
@@ -145,6 +193,8 @@ def create_app() -> FastAPI:
                 else:
                     mcp_app._set_caller(None, None)
             await self.app(scope, receive, send)
+
+    app.add_middleware(MCPAuthMiddleware)
 
     # Mount MCP transports
     transport_security = TransportSecuritySettings(enable_dns_rebinding_protection=False)

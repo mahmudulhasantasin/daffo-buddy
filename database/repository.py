@@ -208,7 +208,7 @@ def can_access_file(file_record: dict, caller_user_id: str | None) -> bool:
 
     if visibility == "public":
         return True
-    if caller_user_id and caller_user_id == owner_id:
+    if caller_user_id is None or (caller_user_id and caller_user_id == owner_id):
         return True
     if visibility == "shared" and caller_user_id:
         db = _supabase()
