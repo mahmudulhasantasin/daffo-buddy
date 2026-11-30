@@ -126,7 +126,6 @@ WAITING_PAGE = """
 <head>
 <meta charset="UTF-8">
 <title>Daffo Buddy — Waiting for Approval</title>
-<meta http-equiv="refresh" content="3">
 <style>
   body {{ font-family:-apple-system,sans-serif; background:#f0f4f8;
          display:flex; justify-content:center; align-items:center; min-height:100vh; }}
@@ -136,6 +135,7 @@ WAITING_PAGE = """
   @keyframes spin {{ from{{transform:rotate(0deg)}} to{{transform:rotate(360deg)}} }}
   h2 {{ color:#1a202c; }}
   p {{ color:#718096; font-size:14px; }}
+  .status-text {{ color:#3182ce; font-weight:600; margin-top:12px; font-size:15px; }}
 </style>
 </head>
 <body>
@@ -143,9 +143,31 @@ WAITING_PAGE = """
   <div class="spinner">📱</div>
   <h2>Waiting for your approval...</h2>
   <p>Open <strong>Telegram</strong> and tap <strong>✅ Allow Access</strong><br>
-  in the message from Daffo Buddy Bot.<br><br>
-  This page will refresh automatically.</p>
+  in the message from Daffo Buddy Bot.</p>
+  <div class="status-text" id="status-label">Checking authorization...</div>
 </div>
+<script>
+const state = "{state}";
+async function poll() {{
+  try {{
+    const res = await fetch("/oauth/authorize/status?state=" + encodeURIComponent(state));
+    const data = await res.json();
+    if (data.status === "approved" && data.redirect) {{
+      document.getElementById("status-label").innerText = "✅ Approved! Redirecting back to AI...";
+      window.location.href = data.redirect;
+      return;
+    }} else if (data.status === "denied") {{
+      document.getElementById("status-label").innerText = "❌ Access was denied.";
+      document.getElementById("status-label").style.color = "red";
+      return;
+    }}
+  }} catch (err) {{
+    console.error(err);
+  }}
+  setTimeout(poll, 1500);
+}}
+poll();
+</script>
 </body>
 </html>
 """
@@ -209,7 +231,7 @@ async def authorize_post(
         "knowledge_id": kb["knowledge_id"],
     }).eq("state", state).execute()
 
-    return HTMLResponse(WAITING_PAGE)
+    return HTMLResponse(WAITING_PAGE.format(state=state))
 
 
 @router.get("/authorize/status")
