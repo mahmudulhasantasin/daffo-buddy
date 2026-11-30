@@ -220,8 +220,6 @@ def create_app() -> FastAPI:
     except Exception as e:
         logger.warning(f"SSE MCP failed: {e}")
 
-    app.add_middleware(MCPAuthMiddleware)
-
     return app
 
 
