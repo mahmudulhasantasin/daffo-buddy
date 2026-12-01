@@ -49,9 +49,9 @@ Studying with lecture slides and notes by uploading them directly into ChatGPT o
 
 ### Step 2: Upload Your Study Materials
 
-#### Option A: Single File Upload
-1. Send or forward any **PDF**, **PPTX**, or **DOCX** file (up to 10 MB) to the bot.
-2. Tap through 3 quick inline prompts:
+#### Option A: Single File or Photo Upload
+1. Send or forward any **PDF**, **PPTX**, or **DOCX** file (up to 10 MB) — or send a **photo** of whiteboard/handwritten notes (auto-converted to PDF) — to the bot.
+2. Tap through 3 quick inline prompts (and use **✏️ Edit** anytime before confirming):
    - **Course Code & Name** (e.g., `CSE215 — EDC`)
    - **Exam Type:** Midterm / Final / Both / Quiz / Other
    - **Category:** Lecture Slide / Class Note / Previous Question / Assignment / Lab Report / Book
@@ -60,7 +60,7 @@ Studying with lecture slides and notes by uploading them directly into ChatGPT o
 #### Option B: Batch Upload Mode (`/batch`) — Multiple Files at Once
 1. Send `/batch` to the bot.
 2. Select the Course, Exam Type, and Category **once**.
-3. Send or forward **10, 20, or more files** straight from your class/CR Telegram groups—the bot saves every file automatically with zero extra prompts until you tap **✅ Done Uploading** or send `/done`.
+3. Send or forward **10, 20, or more files/photos** straight from your class/CR Telegram groups—the bot saves every file automatically with zero extra prompts until you tap **✅ Done Uploading** or send `/done`.
 
 ---
 
@@ -133,7 +133,7 @@ Once connected, try prompts like these:
 > *"Explain the diode knee voltage and breakdown region shown on slide 10 using a simple real-world analogy."*
 
 #### 6. Studying with Friends (Knowledge Sharing)
-> Your classmate can ask their own AI chat:  
+> First share via `/share @friend` or set `/visibility` to **Public** in Telegram. Then your classmate can ask their own AI chat:  
 > *"My friend's Knowledge ID is UNI-ICM9V. Show me their CSE 215 lecture slides and notes."*
 
 ---
@@ -188,11 +188,11 @@ Daffo Buddy uses a **zero-cost hybrid architecture** combining Telegram's unlimi
 
 | Component | Responsibility | Technology |
 | :--- | :--- | :--- |
-| **Telegram Bot** | File ingestion, `/batch` forwarding, OAuth approval buttons, sharing controls | `aiogram 3.x` (Webhook + Polling) |
-| **MCP Server** | Exposes 7 tools (`list_courses`, `list_files`, `preview_file_page`, etc.) | Official `mcp` SDK (`/mcp` & `/sse`) |
+| **Telegram Bot** | File/photo ingestion, `/batch` forwarding, `/delete`, OAuth buttons, sharing controls | `aiogram 3.x` (Webhook + Polling) |
+| **MCP Server** | Exposes 7 async-isolated tools (`list_courses`, `list_files`, `preview_file_page`, etc.) | Official `mcp` SDK (`/mcp` & `/sse`) |
 | **OpenAPI REST API** | Mirrors all tools as REST endpoints for Custom GPT Actions & Web apps | `FastAPI` + `OpenAPI 3.1` |
-| **Vision & Text Engine** | Extracts full PPTX/DOCX text or renders PDF/PPTX slides as crisp PNGs | `pypdfium2`, `python-pptx`, `python-docx` |
-| **Security & Storage** | PKCE OAuth 2.1, HMAC-signed download URLs (5-min TTL), zero token leaks | `Supabase PostgreSQL` + `python-jose` |
+| **Vision & Text Engine** | Extracts PPTX/DOCX text, tables, & notes; detects mixed-slide diagrams; renders PDF/PPTX PNGs with 5-min RAM cache | `pypdfium2`, `python-pptx`, `python-docx`, `Pillow` |
+| **Security & Storage** | PKCE OAuth 2.1 with rate limiting, strict KB visibility isolation, HMAC-signed URLs (5-min TTL) | `Supabase PostgreSQL` + `python-jose` |
 
 ---
 
