@@ -1,6 +1,6 @@
 # 🤖 Daffo Buddy — UniPilot File MCP
 
-> **Upload Once. Organize Automatically. Study Interactively Through Any AI.**
+> **Upload Once. Organize Automatically. Study Interactively Through Any AI.**  
 > *A 100% Free, Telegram-Powered Academic Knowledge Base & AI Tutor for University Students.*
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
@@ -11,83 +11,82 @@
 
 ---
 
-## 🌟 কেন Daffo Buddy? (Why Daffo Buddy?)
+## 🌟 Why Daffo Buddy?
 
-সাধারণত ChatGPT বা অন্যান্য এআই-তে স্লাইড বা শিট আপলোড করে পড়াশোনা করতে গেলে ৩টি প্রধান সমস্যা হয়:
+Studying with lecture slides and notes by uploading them directly into ChatGPT or other AI chats has four major pain points:
 
-1. **কড়া ফাইল আপলোড লিমিট (File Upload Limit):** ChatGPT Free বা Plus-এ সরাসরি ৩–৫টি ফাইল অ্যাটাচ করলেই *"You've reached your file upload limit"* ওয়ার্নিং দিয়ে আটকে দেয়।
-2. **সার্কিট ও ডায়াগ্রাম মিস হওয়া:** সাধারণ টেক্সট দিয়ে স্লাইড পড়তে গেলে ইঞ্জিনিয়ারিং সার্কিট ডায়াগ্রাম, গ্রাফ, সমীকরণ ও ফর্মুলা মিস হয়ে যায়।
-3. **কনটেক্সট ও চ্যাট টোকেন অপচয় (Context Choking):** বড় ফাইল বা ৫০ পাতার স্লাইড একবারে চ্যাটে ঢুকিয়ে দিলে ২০,০০০–৩০,০০০ টোকেন অপচয় হয় এবং চ্যাট স্লো হয়ে যায়।
-4. **বারবার খোঁজাখুঁজি ও আপলোড:** প্রতিবার নতুন চ্যাট ওপেন করলেই আবার ড্রাইভ ঘেঁটে ফাইল আপলোড করতে হয়।
+1. **Strict File Upload Limits:** Free and Plus tiers block you after just 3–5 attachments (*"You've reached your file upload limit"*).
+2. **Missed Diagrams & Circuits:** Plain text extraction misses engineering circuit diagrams, graphs, plots, and handwritten equations.
+3. **Context & Token Waste:** Dumping a 50-slide deck into a chat burns 20,000–30,000+ context tokens and slows down responses.
+4. **Constant Re-uploading:** Every time you open a new chat, you have to dig through your drive and re-upload the same files.
 
-**Daffo Buddy এই সব সমস্যার স্থায়ী সমাধান করে:**
-- 📁 **টেলিগ্রামে আনলিমিটেড স্টোরেজ:** ফাইল থাকে টেলিগ্রামের ক্লাউডে। চ্যাটে কোনো ফাইল আপলোড করতে হয় না, তাই **ChatGPT-এর ফাইল আপলোড লিমিট কখনোই শেষ হয় না**।
-- 👁️ **স্লাইড-বাই-স্লাইড AI Vision Tutoring:** স্লাইডের সার্কিট ও ডায়াগ্রামের ছবি দেখে দেখে ChatGPT ও Gemini আপনাকে ধাপে ধাপে প্রাইভেট টিউটরের মতো পড়াতে পারে।
-- ⚡ **স্মার্ট টোকেন অপটিমাইজেশন:** পুরো ৫০ পাতা একসাথে না পাঠিয়ে প্রয়োজন অনুযায়ী শুধু নির্দিষ্ট স্লাইডের ইমেজ দেওয়া হয়, ফলে খুব অল্প টোকেনেই ঘণ্টার পর ঘণ্টা নিখুঁতভাবে পড়াশোনা করা যায়।
+**Daffo Buddy solves all of these permanently:**
+- 📁 **Unlimited Free Cloud Storage:** Files live in Telegram's cloud storage. You never attach files in chat, so **your ChatGPT file upload limit never runs out**.
+- 👁️ **Slide-by-Slide AI Vision Tutoring:** ChatGPT and Gemini inspect high-resolution slide images and PDF pages on demand—reading circuit diagrams, graphs, and equations just like a private tutor.
+- ⚡ **Smart Token Optimization:** Instead of loading 50 slides at once, the AI fetches only the specific slide or page you are studying, keeping chats fast and accurate.
 
 ---
 
-## 🚀 লাইভ সার্ভিস লিংক (Live Services)
+## 🚀 Live Services
 
-- **টেলিগ্রাম বট:** [@daffobuddybot](https://t.me/daffobuddybot)
-- **প্রোডাকশন সার্ভার:** `https://daffo-buddy.onrender.com`
+- **Telegram Bot:** [@daffobuddybot](https://t.me/daffobuddybot)
+- **Production Server:** `https://daffo-buddy.onrender.com`
 - **Streamable HTTP MCP URL:** `https://daffo-buddy.onrender.com/mcp`
 - **SSE MCP URL:** `https://daffo-buddy.onrender.com/sse`
 - **OpenAPI Schema (ChatGPT Actions / Gemini):** `https://daffo-buddy.onrender.com/openapi.json`
-- **ইন্টারেক্টিভ সোয়েগার ডক্স:** `https://daffo-buddy.onrender.com/docs`
+- **Interactive Swagger Docs:** `https://daffo-buddy.onrender.com/docs`
 
 ---
 
-## 📖 সম্পূর্ণ ব্যবহারকারী ম্যানুয়াল (User Manual)
+## 📖 User Manual
 
-### ধাপ ১: টেলিগ্রাম বটে শুরু করা
-1. টেলিগ্রামে [@daffobuddybot](https://t.me/daffobuddybot)-এ যান এবং `/start` চাপুন।
-2. বট আপনাকে স্বাগতম জানাবে এবং আপনার জন্য একটি ইউনিক **Knowledge ID** তৈরি করে দেবে (যেমন: `UNI-ICM9V`)।
-3. আপনার এই Knowledge ID দিয়ে যেকোনো এআই আপনার আপলোড করা ফাইল খুঁজে নিতে পারবে।
-
----
-
-### ধাপ ২: ফাইল আপলোড করা
-
-#### পদ্ধতি ক: সাধারণ একক ফাইল আপলোড
-1. বটে যেকোনো PDF, PPTX বা DOCX ফাইল সরাসরি সেন্ড করুন বা ফরোয়ার্ড করুন।
-2. বট আপনাকে ইনলাইন বাটনে ৩টি সহজ প্রশ্ন করবে:
-   - **কোর্স কোড ও নাম:** (যেমন: `CSE 215 - EDC`)
-   - **পরীক্ষার ক্যাটাগরি:** Midterm / Final / Quiz / Other
-   - **ফাইল টাইপ:** Lecture Slide / Note / Question Paper / Assignment / Book
-3. কনফার্ম করলেই ফাইলটি নিরাপদে এনক্রিপ্টেড ক্লাউডে স্টোর হয়ে যাবে এবং মেটাডাটা ডাটাবেজে যুক্ত হবে।
-
-#### পদ্ধতি খ: ব্যাচ আপলোড মোড (`/batch`) — একসঙ্গে অনেক ফাইল
-1. বটে `/batch` লিখে পাঠান।
-2. কোর্স এবং পরীক্ষার তথ্য একবার সিলেক্ট করুন।
-3. এরপর আপনার ক্লাস গ্রুপ বা চ্যানেল থেকে একসঙ্গে ১০টি বা ২০টি স্লাইড/নোটস নির্দ্বিধায় ফরওয়ার্ড করে দিন। বট কোনো বাড়তি প্রম্পট ছাড়াই সবগুলো ফাইল সুন্দরভাবে গুছিয়ে সংরক্ষণ করবে।
+### Step 1: Get Started on Telegram
+1. Open [@daffobuddybot](https://t.me/daffobuddybot) on Telegram and send `/start`.
+2. The bot will welcome you and generate your unique **Knowledge ID** (e.g., `UNI-ICM9V`).
+3. Any compatible AI assistant can use this Knowledge ID to discover and read your organized study materials.
 
 ---
 
-### ধাপ ৩: AI অ্যাসিস্ট্যান্টের সাথে কানেক্ট করা (ChatGPT, Gemini, Claude)
+### Step 2: Upload Your Study Materials
 
-#### অপশন ১: ChatGPT Custom MCP Connector (Developer Mode)
-1. ChatGPT Settings -> **Developer / Connected Apps** -> **Add MCP Server**-এ যান।
-2. সার্ভার URL হিসেবে দিন:
+#### Option A: Single File Upload
+1. Send or forward any **PDF**, **PPTX**, or **DOCX** file (up to 10 MB) to the bot.
+2. Tap through 3 quick inline prompts:
+   - **Course Code & Name** (e.g., `CSE215 — EDC`)
+   - **Exam Type:** Midterm / Final / Both / Quiz / Other
+   - **Category:** Lecture Slide / Class Note / Previous Question / Assignment / Lab Report / Book
+3. Confirm, and your file is stored safely and indexed in your Knowledge Base.
+
+#### Option B: Batch Upload Mode (`/batch`) — Multiple Files at Once
+1. Send `/batch` to the bot.
+2. Select the Course, Exam Type, and Category **once**.
+3. Send or forward **10, 20, or more files** straight from your class/CR Telegram groups—the bot saves every file automatically with zero extra prompts until you tap **✅ Done Uploading** or send `/done`.
+
+---
+
+### Step 3: Connect Your AI Assistant (ChatGPT, Gemini, Claude)
+
+#### Option 1: ChatGPT Custom MCP Connector (Developer Mode)
+1. Go to ChatGPT **Settings → Connectors / Developer Mode → Add Custom MCP**.
+2. Enter the Server URL:
    ```text
    https://daffo-buddy.onrender.com/mcp
    ```
-   *(যদি ক্লায়েন্ট SSE চায়, তবে `https://daffo-buddy.onrender.com/sse` দিন)*
-3. কানেক্ট করার সময় একটি ব্রাউজার পেজ ওপেন হবে—সেখানে আপনার **Knowledge ID** (যেমন: `UNI-ICM9V`) লিখে **"Send Telegram Approval →"** বাটনে ক্লিক করুন।
-4. সাথে সাথে Telegram বটে একটি নোটিফিকেশন আসবে—সেখানে **✅ Allow Access** বাটনে ক্লিক করলেই এক্সেস কনফার্ম হয়ে যাবে এবং ChatGPT-র সাথে কানেক্ট হয়ে যাবে।
+   *(If your client requires SSE, use `https://daffo-buddy.onrender.com/sse`)*
+3. During connection, an authorization page will open in your browser—enter your **Knowledge ID** (e.g., `UNI-ICM9V`) and click **"Send Telegram Approval →"**.
+4. A confirmation message will appear in Telegram—tap **✅ Allow Access** and your AI assistant is connected!
 
-#### অপশন ২: ChatGPT Custom GPT Actions (Web & Mobile)
-1. [ChatGPT GPT Editor](https://chatgpt.com/gpts/editor)-এ যান।
-2. **Configure** ট্যাবে গিয়ে নিচে **Actions** সেকশনে যান।
-3. **"Import from URL"** বাটনে ক্লিক করুন এবং দিন:
+#### Option 2: ChatGPT Custom GPT Actions (Web & Mobile)
+1. Open [ChatGPT GPT Editor](https://chatgpt.com/gpts/editor).
+2. Go to **Configure → Actions → Import from URL** and enter:
    ```text
    https://daffo-buddy.onrender.com/openapi.json
    ```
-4. Authentication টাইপ **OAuth** সিলেক্ট করুন এবং সেভ করুন।
-5. প্রথমবার ব্যবহারের সময় চ্যাটে লগইন করতে বললে ব্রাউজারে আপনার **Knowledge ID** (যেমন: `UNI-ICM9V`) দিয়ে Telegram-এ **Approve** করে নিলেই সারা জীবনের জন্য কানেক্টেড থাকবে।
+3. Set Authentication to **OAuth** and save.
+4. On your first query, sign in using your **Knowledge ID** in the browser and tap **✅ Allow Access** in Telegram.
 
-#### অপশন ৩: Google Gemini (Gemini CLI / AI Studio / Extensions)
-1. **Gemini CLI**-এর ক্ষেত্রে আপনার কনফিগারেশন ফাইলে MCP সার্ভার হিসেবে যোগ করুন:
+#### Option 3: Google Gemini (Gemini CLI / AI Studio)
+1. **Gemini CLI:** Add Daffo Buddy to your MCP configuration:
    ```json
    {
      "mcpServers": {
@@ -97,10 +96,10 @@
      }
    }
    ```
-2. **Google AI Studio / Custom Gemini App**-এর ক্ষেত্রে Tools -> OpenAPI Spec হিসেবে সরাসরি `https://daffo-buddy.onrender.com/openapi.json` ইমপোর্ট করলেই Gemini আপনার ফাইল এক্সেস করতে পারবে।
+2. **Google AI Studio / Custom Gemini Apps:** Import `https://daffo-buddy.onrender.com/openapi.json` as an OpenAPI Tool.
 
-#### অপশন ৪: Claude Desktop & Cursor IDE
-`claude_desktop_config.json` ফাইলে যোগ করুন:
+#### Option 4: Claude Desktop & Cursor IDE
+Add to your `claude_desktop_config.json`:
 ```json
 {
   "mcpServers": {
@@ -114,76 +113,81 @@
 
 ---
 
-### ধাপ ৪: AI দিয়ে পড়াশোনা করার স্মার্ট প্রম্পট (Smart Study Prompts)
+### Step 4: Smart Study Prompts
 
-একবার কানেক্ট করার পর আপনার এআই-কে যেভাবে সর্বোচ্চ কার্যকরভাবে ব্যবহার করবেন:
+Once connected, try prompts like these:
 
-#### ১. পরীক্ষার জন্য ক্র্যাশ রিভিশন (Exam Crash Prep):
-> *"Daffo Buddy দিয়ে আমার CSE 215 কোর্সের স্লাইডগুলো এনালাইসিস করো। কালকে ফাইনাল পরীক্ষা, কোন কোন টপিক থেকে প্রশ্ন আসার সম্ভাবনা সবচেয়ে বেশি? একটি হাই-ইমপ্যাক্ট রিভিশন গাইড বানিয়ে দাও।"*
+#### 1. Exam Crash Revision
+> *"Use Daffo Buddy to check all my CSE 215 slides. My final exam is tomorrow—list the highest-priority topics and build a concise crash revision guide."*
 
-#### ২. সার্কিট ও ডায়াগ্রাম ধরে ধাপে ধাপে পড়া (Step-by-Step Vision Tutoring):
-> *"Daffo Buddy দিয়ে CSE_215-L14.pptx এর স্লাইড ১-এর ডায়াগ্রাম দেখে আমাকে ক্লাসের মতো সহজ বাংলায় পড়ানো শুরু করো। আমার পড়া শেষ হলে আমি 'Next' বলব, তখন তুমি স্লাইড ২-তে যাবে।"*
+#### 2. Step-by-Step Vision Tutoring (Diagrams & Circuits)
+> *"Open slide 1 of `CSE_215-L14.pptx` from Daffo Buddy and teach me the diagram step-by-step like a tutor. Wait for me to say 'Next' before moving to slide 2."*
 
-#### ৩. গাণিতিক সমাধান ও সমীকরণ ব্যাখ্যা (Math & Formula Solving):
-> *"স্লাইড ৩-এর সার্কিট ডায়াগ্রামটি দেখে KVL এবং KCL সমীকরণগুলো বের করে দেখাও এবং নিউমেরিক্যাল ভ্যালু দিয়ে সল্ভ করে বুঝিয়ে দাও।"*
+#### 3. Circuit & Math Problem Solving
+> *"Look at the circuit diagram on slide 3 of `CSE_215-L14.pptx`, derive the KVL/KCL equations, and walk me through a numerical example."*
 
-#### ৪. মক টেস্ট ও ভাইভা প্রিপারেশন (Mock Viva / Quiz Mode):
-> *"তুমি এখন আমার কোর্স ইনস্ট্রাক্টর। Daffo Buddy থেকে এই কোর্সের ফাইনাল টপিকগুলো থেকে আমাকে ১টি ১টি করে ভাইভার প্রশ্ন বা কঠিন এমসিকিউ ধরো। আমি উত্তর দেব, তুমি যাচাই করে সঠিক ব্যাখ্যা দেবে।"*
+#### 4. Mock Viva & Quiz Mode
+> *"Act as my course instructor. Using my CSE 215 files in Daffo Buddy, ask me one viva or conceptual question at a time, wait for my answer, and grade/explain it."*
 
-#### ৫. বাস্তব জীবনের উদাহরণ দিয়ে জটিল কনসেপ্ট ক্লিয়ারিং (Doubt Clearing):
-> *"স্লাইড ১০-এ ডায়োডের যে কার্ভ আছে, সেখানে নী-ভোল্টেজ (Knee Voltage) এবং ব্রেকডাউন রিজিয়ন সহজ বাংলায় বাস্তব জীবনের অ্যানালজি দিয়ে বুঝিয়ে দাও।"*
+#### 5. Concept & Intuition Building
+> *"Explain the diode knee voltage and breakdown region shown on slide 10 using a simple real-world analogy."*
 
-#### ৬. বন্ধুদের সাথে ফাইল শেয়ার করা (Knowledge Sharing):
-> আপনার বন্ধু তার নিজস্ব AI চ্যাটে বলবে:  
-> *"My friend's Knowledge ID is UNI-ICM9V. Show me his CSE 215 notes and question papers."*
+#### 6. Studying with Friends (Knowledge Sharing)
+> Your classmate can ask their own AI chat:  
+> *"My friend's Knowledge ID is UNI-ICM9V. Show me their CSE 215 lecture slides and notes."*
 
 ---
 
-## 🎮 টেলিগ্রাম কমান্ড রেফারেন্স (Commands)
+## 🎮 Telegram Bot Commands
 
-| কমান্ড | কাজ |
+| Command | Description |
 | :--- | :--- |
-| `/start` | বট চালু করা ও নিজের Knowledge ID দেখা |
-| `/batch` | একসঙ্গে অনেকগুলো স্লাইড/নোটস এক ক্লিকে আপলোড করা |
-| `/connect` | এআই কানেক্ট করার জন্য MCP URL ও গাইড পাওয়া |
-| `/share <tg_id>` | কোনো নির্দিষ্ট সহপাঠীকে নিজের ফাইল এক্সেস করার অনুমতি দেওয়া |
-| `/unshare <tg_id>` | শেয়ার করা অনুমতি বাতিল করা |
-| `/visibility` | নিজের নলেজ বেস পাবলিক অথবা প্রাইভেট করা |
-| `/devices` | কোন কোন এআই বা ক্লায়েন্ট আপনার ফাইল এক্সেস করছে তা দেখা |
-| `/logout` | কোনো এআই সেশনের এক্সেস রিমুভ বা রিভোক করা |
+| `/start` | Start the bot and get your unique Knowledge ID |
+| `/batch` | Upload or forward multiple files for a course at once |
+| `/done` | Finish an active batch upload session |
+| `/cancel` | Cancel an active upload wizard |
+| `/courses` | List all your saved courses |
+| `/files` | Browse your uploaded files |
+| `/connect` | Get MCP Server URLs and connection instructions |
+| `/share` | Share your Knowledge Base with a classmate (`@username` or ID) |
+| `/unshare` | Revoke a classmate's access |
+| `/visibility` | Switch between Private, Shared, or Public access |
+| `/devices` | View active connected AI clients |
+| `/logout` | Revoke all active AI client tokens |
+| `/help` | Show upload guide and supported formats |
 
 ---
 
-## 🛠️ সিস্টেম আর্কিটেকচার (System Architecture)
+## 🛠️ System Architecture
 
 ```
-[Student in Telegram] 
-       │ (Uploads PPTX/PDF/DOCX)
+[Student in Telegram]
+       │ (Uploads or forwards PPTX / PDF / DOCX)
        ▼
 [Telegram Bot (@daffobuddybot)] ──► [Telegram Cloud Storage]
-       │ (Saves File Metadata)
+       │ (Stores file metadata)
        ▼
 [Supabase PostgreSQL DB] (Users, Knowledge Bases, Courses, Files, OAuth Sessions)
        ▲
-       │ (Resolves Knowledge ID & Fetches Metadata)
+       │ (Resolves Knowledge ID & fetches metadata)
 [FastAPI Backend Engine] (https://daffo-buddy.onrender.com)
   ├── 🔌 MCP Layer (/mcp & /sse) ──► ChatGPT / Gemini / Claude Desktop / Cursor
   ├── 🌐 OpenAPI REST Layer (/api/files, /api/courses) ──► Custom GPT Actions / Web Clients
   ├── 🖼️ Slide & Page Renderer (pypdfium2 + python-pptx Image Extractor)
-  └── 🔒 HMAC Signed Proxy (/api/files/{id}/download - Secure File Streaming)
+  └── 🔒 HMAC Signed Proxy (/api/files/{id}/download — Secure File Streaming)
 ```
 
 ---
 
-## 🧰 ডেভলপার সেটআপ (Local Development)
+## 🧰 Local Development Setup
 
-### রিকোয়ারমেন্টস
+### Prerequisites
 - Python 3.10+
-- Telegram Bot Token ([@BotFather](https://t.me/BotFather))
-- Supabase Project ([supabase.com](https://supabase.com))
-- Telegram Storage Channel
+- A Telegram Bot Token from [@BotFather](https://t.me/BotFather)
+- A [Supabase](https://supabase.com) project (run `database/migrations/001_init.sql`)
+- A private Telegram channel for file storage
 
-### ইন্সটলেশন
+### Installation
 ```bash
 git clone https://github.com/mahmudulhasantasin/daffo-buddy.git
 cd daffo-buddy
@@ -197,16 +201,16 @@ source .venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env
 ```
-*( `.env.example` ফাইলটি দেখে আপনার নিজস্ব সিক্রেট কী-গুলো `.env` ফাইলে কনফিগার করুন)*
+*(Fill in your own credentials in `.env` based on `.env.example`.)*
 
-### সার্ভার রান করা
+### Run Locally
 ```bash
-# FastAPI Web Server + Telegram Polling (এক কমান্ডে দুটোই রান হবে):
+# Starts both the FastAPI server and Telegram bot polling:
 uvicorn server.main:app --reload --port 8000
 ```
 
 ---
 
-## 📄 লাইসেন্স (License)
+## 📄 License
 
-এই প্রজেক্টটি **MIT License**-এর আওতায় সম্পূর্ণ উন্মুক্ত ও ফ্রি। যে কেউ এটি নিজের ক্লাসের বা ইউনিভার্সিটির জন্য ব্যবহার ও কাইনাস্টমাইজ করতে পারেন।
+This project is open-source under the [MIT License](LICENSE).
