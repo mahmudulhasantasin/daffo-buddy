@@ -1,32 +1,11 @@
+# Unified single-service blueprint: FastAPI + MCP + OpenAPI + Telegram Webhook/Bot
 services:
   - type: web
-    name: daffo-buddy-server
+    name: daffo-buddy
     runtime: python
     buildCommand: pip install -r requirements.txt
     startCommand: uvicorn server.main:app --host 0.0.0.0 --port $PORT
-    envVars:
-      - key: BOT_TOKEN
-        sync: false
-      - key: STORAGE_CHANNEL_ID
-        sync: false
-      - key: SUPABASE_URL
-        sync: false
-      - key: SUPABASE_ANON_KEY
-        sync: false
-      - key: SUPABASE_SERVICE_ROLE_KEY
-        sync: false
-      - key: JWT_SECRET
-        sync: false
-      - key: SIGNED_URL_SECRET
-        sync: false
-      - key: PUBLIC_BASE_URL
-        sync: false
-
-  - type: worker
-    name: daffo-buddy-bot
-    runtime: python
-    buildCommand: pip install -r requirements.txt
-    startCommand: python bot/main.py
+    healthCheckPath: /health
     envVars:
       - key: BOT_TOKEN
         sync: false

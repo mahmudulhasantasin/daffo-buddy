@@ -16,11 +16,19 @@ from mcp.server.transport_security import TransportSecuritySettings
 from config import APP_NAME, APP_VERSION, APP_DESCRIPTION, LOG_LEVEL, PUBLIC_BASE_URL
 from server.oauth.provider import router as oauth_router
 from server.oauth.middleware import get_caller_from_request
-from server.mcp.tools import create_mcp_server, _file_to_info
+from server.mcp.tools import create_mcp_server
+from server.services.access import resolve_accessible_kb, get_accessible_file
+from server.services.file_service import (
+    PPTX_MIME,
+    file_to_info,
+    filter_kb_files,
+    search_kb_files,
+    inspect_non_pdf_content,
+)
 from server.services.signed_url import verify_signed_url
 from server.services.telegram import stream_telegram_file, fetch_telegram_file_bytes
 from server.services.file_preview import render_pdf_page_to_png
-from server.services.text_extract import extract_text
+from server.services.text_extract import extract_pptx_slide_images
 from database import repository as repo
 
 logging.basicConfig(level=getattr(logging, LOG_LEVEL, logging.INFO))
@@ -67,7 +75,7 @@ def create_app() -> FastAPI:
         description=APP_DESCRIPTION,
         lifespan=lifespan,
         servers=[
-            {"url": "https://daffo-buddy.onrender.com", "description": "Production Server"},
+            {"url": PUBLIC_BASE_URL, "description": "Daffo Buddy Server"},
         ],
     )
 
@@ -156,23 +164,14 @@ def create_app() -> FastAPI:
         if f["mime_type"] == "application/pdf":
             png_bytes, p_num, total = render_pdf_page_to_png(file_bytes, page_number, scale)
             media_type = "image/png"
-        elif "presentation" in f["mime_type"] or f["mime_type"] == "application/vnd.ms-powerpoint":
-            from pptx import Presentation
-            import io
-            prs = Presentation(io.BytesIO(file_bytes))
-            total = len(prs.slides)
-            if page_number < 1 or page_number > total:
-                raise HTTPException(status_code=400, detail=f"Slide out of range (1-{total})")
-            slide = prs.slides[page_number - 1]
-            png_bytes = None
-            media_type = "image/png"
-            for shape in slide.shapes:
-                if hasattr(shape, "image"):
-                    png_bytes = shape.image.blob
-                    media_type = shape.image.content_type or "image/png"
-                    break
-            if not png_bytes:
-                raise HTTPException(status_code=404, detail="No image found on this slide.")
+        elif f["mime_type"] == PPTX_MIME:
+            try:
+                images, _, total = extract_pptx_slide_images(file_bytes, page_number)
+            except ValueError as e:
+                raise HTTPException(status_code=400, detail=str(e))
+            if not images:
+                raise HTTPException(status_code=404, detail="No embedded image found on this slide.")
+            png_bytes, media_type = images[0]
             p_num = page_number
         else:
             raise HTTPException(status_code=400, detail="Preview only supported for PDF and PPTX files.")
@@ -185,26 +184,28 @@ def create_app() -> FastAPI:
     # -----------------------------------------------------------------
     # REST API for ChatGPT Custom GPT Actions & External Clients
     # -----------------------------------------------------------------
-    def resolve_request_kb(request: Request, knowledge_id: Optional[str] = None) -> tuple[str, str | None]:
+    def resolve_request_kb(request: Request, knowledge_id: Optional[str] = None) -> dict:
         caller = get_caller_from_request(request)
-        if caller and caller.get("kb_id"):
-            return caller["kb_id"], caller.get("sub")
-        if knowledge_id:
-            kb = repo.get_knowledge_base_by_kid(knowledge_id.strip().upper())
-            if kb:
-                return kb["id"], kb.get("owner_id")
-            raise HTTPException(status_code=404, detail=f"Knowledge ID '{knowledge_id}' not found.")
-        # Single-user fallback: if only 1 user exists in DB, use their knowledge base automatically
-        from supabase import create_client
-        from config import SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
-        db = create_client(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
-        all_kbs = db.table("knowledge_bases").select("*").order("created_at", desc=True).limit(2).execute().data
-        if len(all_kbs) == 1:
-            return all_kbs[0]["id"], all_kbs[0].get("owner_id")
-        raise HTTPException(
-            status_code=400,
-            detail="Please provide your Knowledge ID (e.g. UNI-ICM9V) or connect via /connect in Telegram.",
-        )
+        caller_user_id = caller.get("sub") if caller else None
+        caller_kb_id = caller.get("kb_id") if caller else None
+        try:
+            return resolve_accessible_kb(caller_user_id, caller_kb_id, knowledge_id)
+        except LookupError as e:
+            raise HTTPException(status_code=404, detail=str(e))
+        except PermissionError as e:
+            status_code = 401 if caller is None and not knowledge_id else 403
+            raise HTTPException(status_code=status_code, detail=str(e))
+
+    def resolve_request_file(request: Request, file_id: str) -> dict:
+        caller = get_caller_from_request(request)
+        caller_user_id = caller.get("sub") if caller else None
+        try:
+            return get_accessible_file(file_id, caller_user_id)
+        except LookupError as e:
+            raise HTTPException(status_code=404, detail=str(e))
+        except PermissionError as e:
+            status_code = 401 if caller is None else 403
+            raise HTTPException(status_code=status_code, detail=str(e))
 
     @app.get(
         "/api/knowledge-base",
@@ -217,16 +218,9 @@ def create_app() -> FastAPI:
         knowledge_id: Optional[str] = Query(None, description="Optional student Knowledge ID (e.g. UNI-ICM9V)"),
     ):
         """Returns Knowledge Base info, enrolled courses, and total file count for a student."""
-        kb_id, owner_id = resolve_request_kb(request, knowledge_id)
-        from supabase import create_client
-        from config import SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
-        db = create_client(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
-        kbs = db.table("knowledge_bases").select("*").eq("id", kb_id).execute().data
-        if not kbs:
-            raise HTTPException(status_code=404, detail="Knowledge base not found.")
-        kb = kbs[0]
-        courses = repo.list_courses(kb_id)
-        file_count = db.table("files").select("id", count="exact").eq("knowledge_base_id", kb_id).execute().count or 0
+        kb = resolve_request_kb(request, knowledge_id)
+        courses = repo.list_courses(kb["id"])
+        file_count = repo.count_files_in_kb(kb["id"])
         return {
             "knowledge_id": kb["knowledge_id"],
             "visibility": kb["visibility"],
@@ -249,9 +243,8 @@ def create_app() -> FastAPI:
         knowledge_id: Optional[str] = Query(None, description="Optional student Knowledge ID (e.g. UNI-ICM9V)"),
     ):
         """List all courses enrolled or saved in the student's knowledge base."""
-        kb_id, _ = resolve_request_kb(request, knowledge_id)
-        courses = repo.list_courses(kb_id)
-        return courses
+        kb = resolve_request_kb(request, knowledge_id)
+        return repo.list_courses(kb["id"])
 
     @app.get(
         "/api/files",
@@ -262,30 +255,16 @@ def create_app() -> FastAPI:
     async def list_files_api(
         request: Request,
         course_code: Optional[str] = Query(None, description="Filter by course code (e.g. CSE 215, CSE215)"),
-        exam_type: Optional[str] = Query(None, description="Filter by exam type (midterm, final, quiz, other)"),
-        file_category: Optional[str] = Query(None, description="Filter by category (slide, note, question, assignment, solution, book)"),
+        exam_type: Optional[str] = Query(None, description="Filter by exam type (midterm, final, both, quiz, other)"),
+        file_category: Optional[str] = Query(
+            None,
+            description="Filter by category (lecture_slide, class_note, previous_question, assignment, lab_report, book_reference, other)",
+        ),
         knowledge_id: Optional[str] = Query(None, description="Optional student Knowledge ID (e.g. UNI-ICM9V)"),
     ):
         """List academic files (lecture slides, notes, assignments, question papers). Returns file metadata and download URLs."""
-        kb_id, _ = resolve_request_kb(request, knowledge_id)
-        course_id = None
-        if course_code:
-            courses = repo.list_courses(kb_id)
-            c_code_clean = course_code.replace(" ", "").upper()
-            match = [c for c in courses if c["course_code"].replace(" ", "").upper() == c_code_clean]
-            if match:
-                course_id = match[0]["id"]
-            else:
-                match_loose = [
-                    c for c in courses
-                    if c_code_clean in c["course_code"].replace(" ", "").upper()
-                    or c_code_clean in c.get("course_name", "").upper()
-                ]
-                if match_loose:
-                    course_id = match_loose[0]["id"]
-
-        files = repo.list_files(kb_id, course_id=course_id, exam_type=exam_type, file_category=file_category)
-        return [_file_to_info(f) for f in files]
+        kb = resolve_request_kb(request, knowledge_id)
+        return filter_kb_files(kb["id"], course_code, exam_type, file_category)
 
     @app.get(
         "/api/search",
@@ -295,21 +274,12 @@ def create_app() -> FastAPI:
     )
     async def search_files_api(
         request: Request,
-        query: str = Query(..., description="Search keyword in file name, topic, or course name"),
+        query: str = Query(..., description="Search keyword in file name, topic, category, exam type, or course name"),
         knowledge_id: Optional[str] = Query(None, description="Optional student Knowledge ID (e.g. UNI-ICM9V)"),
     ):
         """Search academic files by keyword in file name, course code, course name, or topic."""
-        kb_id, _ = resolve_request_kb(request, knowledge_id)
-        all_files = repo.list_files(kb_id)
-        q = query.lower()
-        matched = [
-            f for f in all_files
-            if q in (f.get("file_name") or "").lower()
-            or q in (f.get("topic") or "").lower()
-            or q in (f.get("courses", {}).get("course_code") or "").lower()
-            or q in (f.get("courses", {}).get("course_name") or "").lower()
-        ]
-        return [_file_to_info(f) for f in matched]
+        kb = resolve_request_kb(request, knowledge_id)
+        return search_kb_files(kb["id"], query)
 
     @app.get(
         "/api/files/{file_id}",
@@ -319,14 +289,8 @@ def create_app() -> FastAPI:
     )
     async def get_file_info_api(request: Request, file_id: str):
         """Get metadata and a signed download URL for a specific file by file_id."""
-        caller = get_caller_from_request(request)
-        caller_user_id = caller.get("sub") if caller else None
-        f = repo.get_file_by_id(file_id)
-        if not f:
-            raise HTTPException(status_code=404, detail="File not found.")
-        if caller_user_id and not repo.can_access_file(f, caller_user_id):
-            raise HTTPException(status_code=403, detail="Permission denied.")
-        return _file_to_info(f)
+        f = resolve_request_file(request, file_id)
+        return file_to_info(f)
 
     @app.get(
         "/api/files/{file_id}/content",
@@ -335,38 +299,12 @@ def create_app() -> FastAPI:
         operation_id="get_file_content",
     )
     async def get_file_content_api(request: Request, file_id: str):
-        """Extract text from PPTX slides or DOCX notes so ChatGPT can read them directly."""
-        caller = get_caller_from_request(request)
-        caller_user_id = caller.get("sub") if caller else None
-        f = repo.get_file_by_id(file_id)
-        if not f:
-            raise HTTPException(status_code=404, detail="File not found.")
-        if caller_user_id and not repo.can_access_file(f, caller_user_id):
-            raise HTTPException(status_code=403, detail="Permission denied.")
-
-        info = _file_to_info(f)
+        """Extract text from PPTX slides or DOCX notes so AI assistants can read them directly."""
+        f = resolve_request_file(request, file_id)
+        info = file_to_info(f)
         if f["mime_type"] != "application/pdf":
             try:
-                file_bytes = await fetch_telegram_file_bytes(f["telegram_file_id"])
-                extracted = extract_text(file_bytes, f["mime_type"])
-                if extracted:
-                    info["full_text"] = extracted
-                    info["delivery_method"] = "full_text_extraction"
-                else:
-                    if "presentation" in f["mime_type"] or f["mime_type"] == "application/vnd.ms-powerpoint":
-                        from pptx import Presentation
-                        import io
-                        prs = Presentation(io.BytesIO(file_bytes))
-                        total_slides = len(prs.slides)
-                        info["delivery_method"] = "slide_images"
-                        info["total_slides"] = total_slides
-                        info["note"] = (
-                            f"This PPTX presentation has {total_slides} slide images. "
-                            f"Use the preview page endpoint or 'preview_file_page' tool with page_number (1 to {total_slides}) "
-                            "to view each slide image directly and explain its contents."
-                        )
-                    else:
-                        info["delivery_method"] = "download_url"
+                await inspect_non_pdf_content(f, info)
             except Exception as e:
                 info["extraction_error"] = str(e)
         else:
@@ -430,14 +368,28 @@ def create_app() -> FastAPI:
             self.app = app
 
         async def __call__(self, scope, receive, send):
+            token = None
             if scope.get("type") == "http":
                 request = Request(scope, receive)
-                caller = get_caller_from_request(request)
+                try:
+                    caller = get_caller_from_request(request)
+                except HTTPException as exc:
+                    resp = JSONResponse(
+                        {"detail": exc.detail},
+                        status_code=exc.status_code,
+                        headers=exc.headers,
+                    )
+                    await resp(scope, receive, send)
+                    return
                 if caller:
-                    mcp_app._set_caller(caller.get("sub"), caller.get("kb_id"))
+                    token = mcp_app._set_caller(caller.get("sub"), caller.get("kb_id"))
                 else:
-                    mcp_app._set_caller(None, None)
-            await self.app(scope, receive, send)
+                    token = mcp_app._set_caller(None, None)
+            try:
+                await self.app(scope, receive, send)
+            finally:
+                if token is not None:
+                    mcp_app._reset_caller(token)
 
     app.add_middleware(MCPAuthMiddleware)
 

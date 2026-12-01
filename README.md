@@ -148,6 +148,7 @@ Once connected, try prompts like these:
 | `/cancel` | Cancel an active upload wizard |
 | `/courses` | List all your saved courses |
 | `/files` | Browse your uploaded files |
+| `/delete` | Delete an uploaded file or course |
 | `/connect` | Get MCP Server URLs and connection instructions |
 | `/share` | Share your Knowledge Base with a classmate (`@username` or ID) |
 | `/unshare` | Revoke a classmate's access |

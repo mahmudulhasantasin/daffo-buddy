@@ -49,6 +49,7 @@ async def init_bot() -> tuple[Bot, Dispatcher]:
                 BotCommand(command="cancel", description="Cancel active upload"),
                 BotCommand(command="courses", description="View your courses"),
                 BotCommand(command="files", description="Browse your uploaded files"),
+                BotCommand(command="delete", description="Delete a file or course"),
                 BotCommand(command="connect", description="Connect ChatGPT or Gemini"),
                 BotCommand(command="share", description="Share your knowledge base"),
                 BotCommand(command="unshare", description="Remove share access"),

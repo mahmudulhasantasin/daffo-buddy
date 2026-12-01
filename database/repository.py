@@ -9,8 +9,14 @@ from supabase import create_client, Client
 from config import SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
 
 
+_supabase_client: Client | None = None
+
+
 def _supabase() -> Client:
-    return create_client(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
+    global _supabase_client
+    if _supabase_client is None:
+        _supabase_client = create_client(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
+    return _supabase_client
 
 
 # ---- Knowledge ID generator (UNI-XXXXX) -------------------------
@@ -152,6 +158,35 @@ def get_file_by_id(file_id: str) -> dict | None:
     return result.data[0] if result.data else None
 
 
+def delete_file(file_id: str, owner_id: str) -> bool:
+    db = _supabase()
+    res = db.table("files").delete().eq("id", file_id).eq("owner_id", owner_id).execute()
+    return bool(res.data)
+
+
+def delete_course(course_id: str, owner_id: str) -> bool:
+    db = _supabase()
+    res = db.table("courses").delete().eq("id", course_id).eq("owner_id", owner_id).execute()
+    return bool(res.data)
+
+
+def get_knowledge_base_by_id(kb_id: str) -> dict | None:
+    db = _supabase()
+    result = db.table("knowledge_bases").select("*").eq("id", kb_id).execute()
+    return result.data[0] if result.data else None
+
+
+def count_files_in_kb(kb_id: str) -> int:
+    db = _supabase()
+    return db.table("files").select("id", count="exact").eq("knowledge_base_id", kb_id).execute().count or 0
+
+
+def get_user_telegram_id(user_id: str) -> int | None:
+    db = _supabase()
+    res = db.table("users").select("telegram_id").eq("id", user_id).execute()
+    return res.data[0]["telegram_id"] if res.data else None
+
+
 # ---- OAuth Sessions ---------------------------------------------
 
 def create_oauth_session(state: str, code_challenge: str, client_id: str, redirect_uri: str, scope: str) -> dict:
@@ -249,20 +284,32 @@ def list_active_tokens_for_user(user_id: str) -> list[dict]:
 
 # ---- Access Control check ---------------------------------------
 
-def can_access_file(file_record: dict, caller_user_id: str | None) -> bool:
-    """Returns True if caller is allowed to read this file."""
-    kb = file_record.get("knowledge_bases", {})
-    visibility = kb.get("visibility", "private")
-    owner_id = kb.get("owner_id")
+def can_access_kb(kb_record: dict, caller_user_id: str | None) -> bool:
+    """Returns True if caller is allowed to read this Knowledge Base."""
+    visibility = kb_record.get("visibility", "private")
+    owner_id = kb_record.get("owner_id")
 
     if visibility == "public":
         return True
-    if caller_user_id is None or (caller_user_id and caller_user_id == owner_id):
+    if caller_user_id is None:
+        return False
+    if caller_user_id == owner_id:
         return True
-    if visibility == "shared" and caller_user_id:
+    if visibility == "shared":
         db = _supabase()
         result = db.table("share_permissions").select("id").eq(
-            "knowledge_base_id", file_record["knowledge_base_id"]
+            "knowledge_base_id", kb_record["id"]
         ).eq("shared_with_user_id", caller_user_id).execute()
         return bool(result.data)
     return False
+
+
+def can_access_file(file_record: dict, caller_user_id: str | None) -> bool:
+    """Returns True if caller is allowed to read this file."""
+    kb = file_record.get("knowledge_bases", {})
+    kb_with_id = {
+        "id": file_record["knowledge_base_id"],
+        "owner_id": kb.get("owner_id"),
+        "visibility": kb.get("visibility", "private"),
+    }
+    return can_access_kb(kb_with_id, caller_user_id)

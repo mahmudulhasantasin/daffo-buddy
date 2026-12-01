@@ -12,6 +12,8 @@ import hashlib
 import base64
 import secrets
 import logging
+import time
+from collections import defaultdict
 from datetime import datetime, timezone, timedelta
 from typing import Optional
 from fastapi import APIRouter, Request, Form, Query, HTTPException
@@ -25,6 +27,21 @@ from config import (
 
 logger = logging.getLogger("daffo.oauth")
 router = APIRouter(prefix="/oauth", tags=["OAuth 2.1"])
+
+_AUTH_RATE_BUCKETS: dict[str, list[float]] = defaultdict(list)
+
+
+def _enforce_rate_limit(bucket_key: str, max_hits: int, window_sec: float = 300.0) -> None:
+    now = time.monotonic()
+    hits = [t for t in _AUTH_RATE_BUCKETS[bucket_key] if now - t < window_sec]
+    if len(hits) >= max_hits:
+        _AUTH_RATE_BUCKETS[bucket_key] = hits
+        raise HTTPException(
+            status_code=429,
+            detail="Too many authorization attempts. Please wait a few minutes and try again.",
+        )
+    hits.append(now)
+    _AUTH_RATE_BUCKETS[bucket_key] = hits
 
 # ---- Discovery documents ----------------------------------------
 
@@ -199,17 +216,24 @@ async def authorize_get(
 
 @router.post("/authorize")
 async def authorize_post(
+    request: Request,
     state: str = Form(...),
     knowledge_id: str = Form(...),
 ):
     """User submitted the Knowledge ID form → find them → send Telegram approval."""
     from server.services.telegram import send_oauth_approval_to_user
 
+    client_ip = request.client.host if request.client else "unknown"
+    _enforce_rate_limit(f"ip:{client_ip}", max_hits=15, window_sec=300.0)
+
     session = repo.get_oauth_session(state)
     if not session or session["status"] != "pending":
         raise HTTPException(status_code=400, detail="Invalid or expired authorization request.")
 
-    kb = repo.get_knowledge_base_by_kid(knowledge_id.strip().upper())
+    kid = knowledge_id.strip().upper()
+    _enforce_rate_limit(f"kid:{kid}", max_hits=5, window_sec=300.0)
+
+    kb = repo.get_knowledge_base_by_kid(kid)
     if not kb:
         return HTMLResponse(
             AUTHORIZE_PAGE.format(state=state, client_name=session["client_id"]).replace(
@@ -218,16 +242,13 @@ async def authorize_post(
         )
 
     # Notify Telegram user
-    msg_id = await send_oauth_approval_to_user(
+    await send_oauth_approval_to_user(
         user_id_in_db=kb["owner_id"],
         state=state,
         client_id=session["client_id"],
     )
     # Store knowledge_id in session for polling
-    from supabase import create_client
-    from config import SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
-    db = create_client(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
-    db.table("oauth_sessions").update({
+    repo._supabase().table("oauth_sessions").update({
         "knowledge_id": kb["knowledge_id"],
     }).eq("state", state).execute()
 

@@ -1,7 +1,7 @@
 """/start and /connect handlers."""
-from aiogram import Router
+from aiogram import Router, F
 from aiogram.filters import CommandStart, Command
-from aiogram.types import Message
+from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
 from database import repository as repo
 from config import PUBLIC_BASE_URL
 
@@ -21,12 +21,13 @@ async def cmd_start(message: Message):
         f"✨ <b>Hey pookie!</b> ({first_name}) 💕\n"
         f"Welcome to <b>Daffo Buddy</b> — your personal AI study bestie!\n\n"
         f"🎓 Your Knowledge ID: <code>{kb['knowledge_id']}</code>\n\n"
-        f"📁 <b>Upload files:</b> Send any PDF, PPTX, or DOCX right here — or use /batch to upload/forward multiple files at once!\n\n"
+        f"📁 <b>Upload files:</b> Send any PDF, PPTX, DOCX, or photo right here — or use /batch to upload/forward multiple files at once!\n\n"
         f"<b>Commands:</b>\n"
         f"  /batch — Bulk/multiple file upload for a course\n"
         f"  /connect — Connect ChatGPT or Gemini\n"
         f"  /courses — View your courses\n"
         f"  /files — Browse your uploaded files\n"
+        f"  /delete — Remove a file or course\n"
         f"  /share — Share your knowledge base\n"
         f"  /visibility — Set Public / Shared / Private\n"
         f"  /devices — Manage AI connections\n"
@@ -132,8 +133,10 @@ async def cmd_help(message: Message):
     await message.answer(
         "🤖 <b>Daffo Buddy Help</b>\n\n"
         "<b>Ways to upload:</b>\n"
-        "• <b>Single File:</b> Send any PDF, PPTX, or DOCX (max 10 MB)\n"
+        "• <b>Single File / Photo:</b> Send any PDF, PPTX, DOCX, or whiteboard photo (max 10 MB)\n"
         "• <b>Batch Upload:</b> Use /batch to upload or FORWARD multiple files for the same course all at once!\n\n"
+        "<b>Manage files:</b>\n"
+        "• Use /files to list files and /delete to remove any unwanted file or course.\n\n"
         "<b>Forwarding files:</b>\n"
         "You can forward notes/slides directly from any Telegram channel, CR group, or chat into the bot.\n\n"
         "<b>File categories:</b>\n"
@@ -144,3 +147,70 @@ async def cmd_help(message: Message):
         "Need help? Contact @daffobuddybot",
         parse_mode="HTML"
     )
+
+
+@router.message(Command("delete"))
+async def cmd_delete(message: Message):
+    kb = repo.get_knowledge_base_by_telegram_id(message.from_user.id)
+    if not kb:
+        await message.answer("Please start the bot first with /start")
+        return
+
+    files = repo.list_files(kb["id"])
+    courses = repo.list_courses(kb["id"])
+    if not files and not courses:
+        await message.answer("📭 Nothing to delete — your Knowledge Base is empty.")
+        return
+
+    buttons = []
+    for f in files[:12]:
+        c_code = f.get("courses", {}).get("course_code", "")
+        label = f"🗑️ [{c_code}] {f['file_name']}"[:58]
+        buttons.append([InlineKeyboardButton(text=label, callback_data=f"del_file:{f['id']}")])
+    for c in courses[:8]:
+        label = f"💥 Delete Course: {c['course_code']} ({c['course_name']})"[:58]
+        buttons.append([InlineKeyboardButton(text=label, callback_data=f"del_course:{c['id']}")])
+    buttons.append([InlineKeyboardButton(text="❌ Close", callback_data="del_close")])
+
+    await message.answer(
+        "🗑️ <b>Delete a File or Course</b>\n\n"
+        "Tap a file to remove it, or delete a course (which also removes its files):",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons),
+        parse_mode="HTML",
+    )
+
+
+@router.callback_query(F.data.startswith("del_file:"))
+async def on_delete_file(cb: CallbackQuery):
+    file_id = cb.data.split(":", 1)[1]
+    kb = repo.get_knowledge_base_by_telegram_id(cb.from_user.id)
+    if not kb:
+        await cb.answer("Please /start first.", show_alert=True)
+        return
+    deleted = repo.delete_file(file_id, kb["owner_id"])
+    if deleted:
+        await cb.message.edit_text("✅ File deleted from your Knowledge Base.")
+        await cb.answer("Deleted!")
+    else:
+        await cb.answer("⚠️ File not found or already deleted.", show_alert=True)
+
+
+@router.callback_query(F.data.startswith("del_course:"))
+async def on_delete_course(cb: CallbackQuery):
+    course_id = cb.data.split(":", 1)[1]
+    kb = repo.get_knowledge_base_by_telegram_id(cb.from_user.id)
+    if not kb:
+        await cb.answer("Please /start first.", show_alert=True)
+        return
+    deleted = repo.delete_course(course_id, kb["owner_id"])
+    if deleted:
+        await cb.message.edit_text("✅ Course and its files deleted from your Knowledge Base.")
+        await cb.answer("Course deleted!")
+    else:
+        await cb.answer("⚠️ Course not found or already deleted.", show_alert=True)
+
+
+@router.callback_query(F.data == "del_close")
+async def on_delete_close(cb: CallbackQuery):
+    await cb.message.delete()
+    await cb.answer()
