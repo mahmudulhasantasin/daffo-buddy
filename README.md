@@ -162,87 +162,24 @@ Once connected, try prompts like these:
 
 Daffo Buddy uses a **zero-cost hybrid architecture** combining Telegram's unlimited cloud storage, Supabase PostgreSQL indexing, and a dual-protocol FastAPI engine (MCP + OpenAPI REST):
 
-```mermaid
-flowchart TB
-    subgraph ClientLayer["1. Student & Ingestion Layer"]
-        Student["🎓 Student / CR Group"]
-        Bot["🤖 Telegram Bot (@daffobuddybot)"]
-        Webhook["⚡ Telegram Webhook (/telegram/webhook)"]
-    end
-
-    subgraph StorageLayer["2. Unlimited Storage & Metadata"]
-        TGCloud[("☁️ Telegram Cloud Storage<br/>Unlimited PDF · PPTX · DOCX")]
-        DB[("🗄️ Supabase PostgreSQL<br/>Users · Knowledge IDs · Courses · Files · OAuth")]
-    end
-
-    subgraph BackendLayer["3. FastAPI Hybrid Engine (Render)"]
-        Core["⚙️ Core API & Knowledge Resolver"]
-        OAuth["🔐 OAuth 2.1 + PKCE<br/>Telegram 1-Tap Approve"]
-        MCP["🔌 MCP Server<br/>/mcp (Streamable) & /sse"]
-        REST["🌐 OpenAPI REST<br/>/api/courses · /api/files · /api/search"]
-        Vision["🖼️ Slide & Page Renderer<br/>pypdfium2 + python-pptx Extractor"]
-        Proxy["🔒 HMAC Signed Proxy<br/>/api/files/{id}/download"]
-    end
-
-    subgraph AILayer["4. Compatible AI Assistants"]
-        ChatGPT["💬 ChatGPT<br/>Custom MCP & GPT Actions"]
-        Gemini["✨ Google Gemini<br/>Gemini CLI & AI Studio"]
-        Claude["🧠 Claude Desktop & Cursor IDE"]
-    end
-
-    Student -->|"Upload or Forward Files (/batch)"| Bot
-    Bot <-->|"Auto-Wake & Updates"| Webhook
-    Bot -->|"Store Original Binary"| TGCloud
-    Bot -->|"Index Metadata"| DB
-
-    Webhook --> Core
-    Core <-->|"Verify Knowledge ID & Query Files"| DB
-    Core --> Vision
-    Core --> Proxy
-    Core --> MCP
-    Core --> REST
-    Core <--> OAuth
-
-    Vision <-->|"Fetch On-Demand Bytes"| TGCloud
-    Proxy -->|"Stream File (No Token Leak)"| TGCloud
-    OAuth -.->|"Send Approve Button"| Bot
-
-    MCP <-->|"7 Tools + Vision Slides"| ChatGPT
-    MCP <-->|"7 Tools + Vision Slides"| Gemini
-    MCP <-->|"7 Tools + Vision Slides"| Claude
-    REST <-->|"OpenAPI Actions"| ChatGPT
-    REST <-->|"OpenAPI Tools"| Gemini
-```
+<p align="center">
+  <img src="docs/architecture.svg" alt="Daffo Buddy System Architecture" width="100%" />
+</p>
 
 <details>
-<summary>🔄 <b>How OAuth + On-Demand Slide Streaming Works (Sequence Diagram)</b></summary>
+<summary>🔄 <b>How OAuth + On-Demand Slide Streaming Works (Step-by-Step Flow)</b></summary>
 
-```mermaid
-sequenceDiagram
-    autonumber
-    actor Student
-    participant AI as ChatGPT / Gemini
-    participant Server as FastAPI Server (Render)
-    participant DB as Supabase DB
-    participant Bot as Telegram Bot
+1. **One-Click Authorization (`OAuth 2.1 + PKCE`)**
+   - AI assistant connects to `/mcp` or `/openapi.json` and opens the Daffo Buddy auth page.
+   - Student enters their **Knowledge ID** (e.g., `UNI-ICM9V`).
+   - Bot sends an inline **✅ Allow Access** prompt in Telegram.
+   - Student taps Approve → server issues JWT access & refresh tokens automatically.
 
-    Note over Student,AI: 1. One-Click Authorization (OAuth 2.1 + PKCE)
-    AI->>Server: Connect to /mcp or /openapi.json
-    Server-->>Student: Open Browser Auth Form
-    Student->>Server: Enter Knowledge ID (e.g., UNI-ICM9V)
-    Server->>Bot: Send "Allow Access?" prompt to Student
-    Student->>Bot: Tap "✅ Allow Access"
-    Bot->>DB: Mark OAuth session approved
-    Server-->>AI: Issue JWT Access & Refresh Tokens
-
-    Note over Student,AI: 2. Zero-Limit On-Demand Study Flow
-    Student->>AI: "Teach me slide 1 of CSE_215-L14.pptx"
-    AI->>Server: Call preview_file_page(file_id, page=1)
-    Server->>DB: Verify access & fetch telegram_file_id
-    Server->>Bot: Fetch original file bytes from Telegram Cloud
-    Server-->>AI: Return high-res Slide 1 PNG Image
-    AI-->>Student: Explain diagram & equations step-by-step
-```
+2. **Zero-Limit On-Demand Study Flow**
+   - Student asks: *"Teach me slide 1 of `CSE_215-L14.pptx`"*
+   - AI calls `preview_file_page(file_id, page=1)` via MCP or OpenAPI.
+   - FastAPI verifies access in Supabase, fetches the original file from Telegram Cloud, and extracts the high-resolution Slide 1 PNG image.
+   - AI inspects the circuit/diagram via Vision and explains it step-by-step without hitting chat file upload limits.
 
 </details>
 
