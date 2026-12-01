@@ -36,6 +36,25 @@ CAT_LABEL = {
 
 
 # ====================================================================
+# CANCEL ANY ACTIVE UPLOAD WIZARD (/cancel)
+# ====================================================================
+
+@router.message(Command("cancel"))
+async def cmd_cancel_upload(message: Message, state: FSMContext):
+    current = await state.get_state()
+    if current is None:
+        await message.reply("ℹ️ Nothing active to cancel.")
+        return
+    data = await state.get_data()
+    count = data.get("batch_count", 0)
+    await state.clear()
+    if count:
+        await message.reply(f"🛑 Upload cancelled. ({count} files already saved remain in your database.)")
+    else:
+        await message.reply("🛑 Upload cancelled.")
+
+
+# ====================================================================
 # BATCH UPLOAD WIZARD (/batch)
 # ====================================================================
 

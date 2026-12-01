@@ -13,7 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse, StreamingResponse
 from mcp.server.transport_security import TransportSecuritySettings
 
-from config import APP_NAME, APP_VERSION, APP_DESCRIPTION, LOG_LEVEL
+from config import APP_NAME, APP_VERSION, APP_DESCRIPTION, LOG_LEVEL, PUBLIC_BASE_URL
 from server.oauth.provider import router as oauth_router
 from server.oauth.middleware import get_caller_from_request
 from server.mcp.tools import create_mcp_server, _file_to_info
@@ -32,18 +32,24 @@ mcp_app = create_mcp_server()
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     import asyncio
-    from bot.main import start_bot_polling, stop_bot_polling
+    from bot.main import start_bot_polling, stop_bot_polling, setup_bot_webhook
 
     logger.info(f"Starting {APP_NAME} v{APP_VERSION}...")
-    # Start Telegram Bot in background asyncio task
-    bot_task = asyncio.create_task(start_bot_polling())
+    bot_task = None
+    if PUBLIC_BASE_URL.startswith("https://"):
+        # Production: use Telegram Webhook so incoming messages auto-wake Render
+        await setup_bot_webhook()
+    else:
+        # Local dev: use polling in background asyncio task
+        bot_task = asyncio.create_task(start_bot_polling())
 
     try:
         async with mcp_app.session_manager.run():
             yield
     finally:
         await stop_bot_polling()
-        bot_task.cancel()
+        if bot_task:
+            bot_task.cancel()
         logger.info("Server shutting down.")
 
 
@@ -99,6 +105,17 @@ def create_app() -> FastAPI:
     @app.get("/health", tags=["Health"])
     async def health():
         return {"status": "healthy", "service": APP_NAME, "version": APP_VERSION}
+
+    @app.post("/telegram/webhook", include_in_schema=False)
+    async def telegram_webhook(request: Request):
+        from bot.main import get_webhook_secret, process_telegram_update
+
+        secret = request.headers.get("X-Telegram-Bot-Api-Secret-Token")
+        if secret != get_webhook_secret():
+            raise HTTPException(status_code=403, detail="Invalid webhook secret.")
+        payload = await request.json()
+        await process_telegram_update(payload)
+        return {"ok": True}
 
     # -----------------------------------------------------------------
     # Signed File Proxy (Telegram → Client, no Bot Token exposure)

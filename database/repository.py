@@ -70,6 +70,42 @@ def get_knowledge_base_by_kid(knowledge_id: str) -> dict | None:
     return result.data[0] if result.data else None
 
 
+def get_user_by_telegram_id(telegram_id: int) -> dict | None:
+    db = _supabase()
+    result = db.table("users").select("*").eq("telegram_id", telegram_id).execute()
+    return result.data[0] if result.data else None
+
+
+def get_user_by_username(username: str) -> dict | None:
+    clean = username.lstrip("@").strip()
+    if not clean:
+        return None
+    db = _supabase()
+    result = db.table("users").select("*").ilike("username", clean).execute()
+    return result.data[0] if result.data else None
+
+
+def update_knowledge_base_visibility(kb_id: str, visibility: str) -> dict:
+    db = _supabase()
+    return db.table("knowledge_bases").update({"visibility": visibility}).eq("id", kb_id).execute().data[0]
+
+
+def add_share_permission(kb_id: str, shared_with_user_id: str) -> dict:
+    db = _supabase()
+    existing = db.table("share_permissions").select("*").eq("knowledge_base_id", kb_id).eq("shared_with_user_id", shared_with_user_id).execute()
+    if existing.data:
+        return existing.data[0]
+    return db.table("share_permissions").insert({
+        "knowledge_base_id": kb_id,
+        "shared_with_user_id": shared_with_user_id,
+        "permission": "read",
+    }).execute().data[0]
+
+
+def remove_share_permission(kb_id: str, shared_with_user_id: str) -> None:
+    _supabase().table("share_permissions").delete().eq("knowledge_base_id", kb_id).eq("shared_with_user_id", shared_with_user_id).execute()
+
+
 # ---- Courses ----------------------------------------------------
 
 def get_or_create_course(kb_id: str, owner_id: str, course_code: str, course_name: str, semester: str | None) -> dict:
@@ -196,6 +232,19 @@ def validate_refresh_token(refresh_token: str) -> dict | None:
 
 def revoke_all_tokens_for_user(user_id: str) -> None:
     _supabase().table("access_tokens").update({"revoked": True}).eq("user_id", user_id).execute()
+
+
+def list_active_tokens_for_user(user_id: str) -> list[dict]:
+    db = _supabase()
+    return (
+        db.table("access_tokens")
+        .select("id, client_id, scope, issued_at, expires_at")
+        .eq("user_id", user_id)
+        .eq("revoked", False)
+        .order("issued_at", desc=True)
+        .execute()
+        .data
+    )
 
 
 # ---- Access Control check ---------------------------------------
