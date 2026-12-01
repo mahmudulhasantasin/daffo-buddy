@@ -160,22 +160,101 @@ Once connected, try prompts like these:
 
 ## 🛠️ System Architecture
 
+Daffo Buddy uses a **zero-cost hybrid architecture** combining Telegram's unlimited cloud storage, Supabase PostgreSQL indexing, and a dual-protocol FastAPI engine (MCP + OpenAPI REST):
+
+```mermaid
+flowchart TB
+    subgraph ClientLayer["1. Student & Ingestion Layer"]
+        Student["🎓 Student / CR Group"]
+        Bot["🤖 Telegram Bot (@daffobuddybot)"]
+        Webhook["⚡ Telegram Webhook (/telegram/webhook)"]
+    end
+
+    subgraph StorageLayer["2. Unlimited Storage & Metadata"]
+        TGCloud[("☁️ Telegram Cloud Storage<br/>Unlimited PDF · PPTX · DOCX")]
+        DB[("🗄️ Supabase PostgreSQL<br/>Users · Knowledge IDs · Courses · Files · OAuth")]
+    end
+
+    subgraph BackendLayer["3. FastAPI Hybrid Engine (Render)"]
+        Core["⚙️ Core API & Knowledge Resolver"]
+        OAuth["🔐 OAuth 2.1 + PKCE<br/>Telegram 1-Tap Approve"]
+        MCP["🔌 MCP Server<br/>/mcp (Streamable) & /sse"]
+        REST["🌐 OpenAPI REST<br/>/api/courses · /api/files · /api/search"]
+        Vision["🖼️ Slide & Page Renderer<br/>pypdfium2 + python-pptx Extractor"]
+        Proxy["🔒 HMAC Signed Proxy<br/>/api/files/{id}/download"]
+    end
+
+    subgraph AILayer["4. Compatible AI Assistants"]
+        ChatGPT["💬 ChatGPT<br/>Custom MCP & GPT Actions"]
+        Gemini["✨ Google Gemini<br/>Gemini CLI & AI Studio"]
+        Claude["🧠 Claude Desktop & Cursor IDE"]
+    end
+
+    Student -->|"Upload or Forward Files (/batch)"| Bot
+    Bot <-->|"Auto-Wake & Updates"| Webhook
+    Bot -->|"Store Original Binary"| TGCloud
+    Bot -->|"Index Metadata"| DB
+
+    Webhook --> Core
+    Core <-->|"Verify Knowledge ID & Query Files"| DB
+    Core --> Vision
+    Core --> Proxy
+    Core --> MCP
+    Core --> REST
+    Core <--> OAuth
+
+    Vision <-->|"Fetch On-Demand Bytes"| TGCloud
+    Proxy -->|"Stream File (No Token Leak)"| TGCloud
+    OAuth -.->|"Send Approve Button"| Bot
+
+    MCP <-->|"7 Tools + Vision Slides"| ChatGPT
+    MCP <-->|"7 Tools + Vision Slides"| Gemini
+    MCP <-->|"7 Tools + Vision Slides"| Claude
+    REST <-->|"OpenAPI Actions"| ChatGPT
+    REST <-->|"OpenAPI Tools"| Gemini
 ```
-[Student in Telegram]
-       │ (Uploads or forwards PPTX / PDF / DOCX)
-       ▼
-[Telegram Bot (@daffobuddybot)] ──► [Telegram Cloud Storage]
-       │ (Stores file metadata)
-       ▼
-[Supabase PostgreSQL DB] (Users, Knowledge Bases, Courses, Files, OAuth Sessions)
-       ▲
-       │ (Resolves Knowledge ID & fetches metadata)
-[FastAPI Backend Engine] (https://daffo-buddy.onrender.com)
-  ├── 🔌 MCP Layer (/mcp & /sse) ──► ChatGPT / Gemini / Claude Desktop / Cursor
-  ├── 🌐 OpenAPI REST Layer (/api/files, /api/courses) ──► Custom GPT Actions / Web Clients
-  ├── 🖼️ Slide & Page Renderer (pypdfium2 + python-pptx Image Extractor)
-  └── 🔒 HMAC Signed Proxy (/api/files/{id}/download — Secure File Streaming)
+
+<details>
+<summary>🔄 <b>How OAuth + On-Demand Slide Streaming Works (Sequence Diagram)</b></summary>
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Student
+    participant AI as ChatGPT / Gemini
+    participant Server as FastAPI Server (Render)
+    participant DB as Supabase DB
+    participant Bot as Telegram Bot
+
+    Note over Student,AI: 1. One-Click Authorization (OAuth 2.1 + PKCE)
+    AI->>Server: Connect to /mcp or /openapi.json
+    Server-->>Student: Open Browser Auth Form
+    Student->>Server: Enter Knowledge ID (e.g., UNI-ICM9V)
+    Server->>Bot: Send "Allow Access?" prompt to Student
+    Student->>Bot: Tap "✅ Allow Access"
+    Bot->>DB: Mark OAuth session approved
+    Server-->>AI: Issue JWT Access & Refresh Tokens
+
+    Note over Student,AI: 2. Zero-Limit On-Demand Study Flow
+    Student->>AI: "Teach me slide 1 of CSE_215-L14.pptx"
+    AI->>Server: Call preview_file_page(file_id, page=1)
+    Server->>DB: Verify access & fetch telegram_file_id
+    Server->>Bot: Fetch original file bytes from Telegram Cloud
+    Server-->>AI: Return high-res Slide 1 PNG Image
+    AI-->>Student: Explain diagram & equations step-by-step
 ```
+
+</details>
+
+### 🧩 Core Components
+
+| Component | Responsibility | Technology |
+| :--- | :--- | :--- |
+| **Telegram Bot** | File ingestion, `/batch` forwarding, OAuth approval buttons, sharing controls | `aiogram 3.x` (Webhook + Polling) |
+| **MCP Server** | Exposes 7 tools (`list_courses`, `list_files`, `preview_file_page`, etc.) | Official `mcp` SDK (`/mcp` & `/sse`) |
+| **OpenAPI REST API** | Mirrors all tools as REST endpoints for Custom GPT Actions & Web apps | `FastAPI` + `OpenAPI 3.1` |
+| **Vision & Text Engine** | Extracts full PPTX/DOCX text or renders PDF/PPTX slides as crisp PNGs | `pypdfium2`, `python-pptx`, `python-docx` |
+| **Security & Storage** | PKCE OAuth 2.1, HMAC-signed download URLs (5-min TTL), zero token leaks | `Supabase PostgreSQL` + `python-jose` |
 
 ---
 
