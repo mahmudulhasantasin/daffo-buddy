@@ -1,0 +1,18 @@
+name: Keep Render Server Awake
+
+on:
+  schedule:
+    # Run every 10 minutes on off-peak minutes to avoid GitHub cron queue spikes
+    - cron: '3,13,23,33,43,53 * * * *'
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Daffo Buddy Health Endpoint
+        run: |
+          echo "Pinging https://daffo-buddy.onrender.com/health ..."
+          curl -fsS --max-time 70 https://daffo-buddy.onrender.com/health
+          echo ""
+          echo "Ping successful."

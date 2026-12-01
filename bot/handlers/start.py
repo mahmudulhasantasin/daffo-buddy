@@ -10,12 +10,12 @@ router = Router()
 
 @router.message(CommandStart())
 async def cmd_start(message: Message):
-    user = repo.get_or_create_user(
+    await message.bot.send_chat_action(message.chat.id, "typing")
+    _, kb = repo.get_or_create_user_and_kb(
         telegram_id=message.from_user.id,
         username=message.from_user.username,
         full_name=message.from_user.full_name,
     )
-    kb = repo.get_knowledge_base_by_telegram_id(message.from_user.id)
     first_name = message.from_user.first_name or "bestie"
     await message.answer(
         f"✨ <b>Hey pookie!</b> ({first_name}) 💕\n"

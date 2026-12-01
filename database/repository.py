@@ -29,19 +29,38 @@ def _generate_knowledge_id() -> str:
 
 # ---- Users ------------------------------------------------------
 
-def get_or_create_user(telegram_id: int, username: str | None, full_name: str | None) -> dict:
+# In-memory cache: telegram_id -> (user_dict, kb_dict)
+_USER_KB_CACHE: dict[int, tuple[dict, dict]] = {}
+
+
+def get_or_create_user_and_kb(telegram_id: int, username: str | None, full_name: str | None) -> tuple[dict, dict]:
+    """Single-query + cached lookup/creation of user and their Knowledge Base."""
+    cached = _USER_KB_CACHE.get(telegram_id)
+    if cached is not None:
+        return cached
+
     db = _supabase()
-    result = db.table("users").select("*").eq("telegram_id", telegram_id).execute()
-    if result.data:
-        return result.data[0]
+    res = db.table("users").select("*, knowledge_bases(*)").eq("telegram_id", telegram_id).execute()
+    if res.data:
+        row = res.data[0]
+        kbs = row.pop("knowledge_bases", []) or []
+        kb = kbs[0] if kbs else _ensure_knowledge_base(row["id"])
+        _USER_KB_CACHE[telegram_id] = (row, kb)
+        return row, kb
+
     new_user = db.table("users").insert({
         "telegram_id": telegram_id,
         "username": username,
         "full_name": full_name,
     }).execute().data[0]
-    # Create knowledge base immediately
-    _ensure_knowledge_base(new_user["id"])
-    return new_user
+    kb = _ensure_knowledge_base(new_user["id"])
+    _USER_KB_CACHE[telegram_id] = (new_user, kb)
+    return new_user, kb
+
+
+def get_or_create_user(telegram_id: int, username: str | None, full_name: str | None) -> dict:
+    user, _ = get_or_create_user_and_kb(telegram_id, username, full_name)
+    return user
 
 
 def _ensure_knowledge_base(user_id: str) -> dict:
@@ -63,11 +82,18 @@ def _ensure_knowledge_base(user_id: str) -> dict:
 
 
 def get_knowledge_base_by_telegram_id(telegram_id: int) -> dict | None:
+    cached = _USER_KB_CACHE.get(telegram_id)
+    if cached is not None:
+        return cached[1]
     db = _supabase()
-    user = db.table("users").select("id").eq("telegram_id", telegram_id).execute()
-    if not user.data:
+    res = db.table("users").select("*, knowledge_bases(*)").eq("telegram_id", telegram_id).execute()
+    if not res.data:
         return None
-    return db.table("knowledge_bases").select("*").eq("owner_id", user.data[0]["id"]).execute().data[0]
+    row = res.data[0]
+    kbs = row.pop("knowledge_bases", []) or []
+    kb = kbs[0] if kbs else _ensure_knowledge_base(row["id"])
+    _USER_KB_CACHE[telegram_id] = (row, kb)
+    return kb
 
 
 def get_knowledge_base_by_kid(knowledge_id: str) -> dict | None:
@@ -93,7 +119,11 @@ def get_user_by_username(username: str) -> dict | None:
 
 def update_knowledge_base_visibility(kb_id: str, visibility: str) -> dict:
     db = _supabase()
-    return db.table("knowledge_bases").update({"visibility": visibility}).eq("id", kb_id).execute().data[0]
+    updated = db.table("knowledge_bases").update({"visibility": visibility}).eq("id", kb_id).execute().data[0]
+    for tg_id, (u, kb) in list(_USER_KB_CACHE.items()):
+        if kb.get("id") == kb_id:
+            _USER_KB_CACHE[tg_id] = (u, updated)
+    return updated
 
 
 def add_share_permission(kb_id: str, shared_with_user_id: str) -> dict:
