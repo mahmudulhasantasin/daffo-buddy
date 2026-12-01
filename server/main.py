@@ -36,9 +36,16 @@ async def lifespan(app: FastAPI):
 
     logger.info(f"Starting {APP_NAME} v{APP_VERSION}...")
     bot_task = None
+
+    async def _register_webhook():
+        try:
+            await setup_bot_webhook()
+        except Exception as e:
+            logger.error(f"Failed to register Telegram webhook: {e}")
+
     if PUBLIC_BASE_URL.startswith("https://"):
-        # Production: use Telegram Webhook so incoming messages auto-wake Render
-        await setup_bot_webhook()
+        # Production: register Telegram Webhook in background so Uvicorn binds $PORT immediately
+        bot_task = asyncio.create_task(_register_webhook())
     else:
         # Local dev: use polling in background asyncio task
         bot_task = asyncio.create_task(start_bot_polling())
