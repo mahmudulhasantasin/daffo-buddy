@@ -1,6 +1,7 @@
 """File upload handler — Single file wizard, Batch upload wizard, and Photo-to-PDF."""
 import io
 import logging
+from pathlib import Path
 from PIL import Image
 from aiogram import Router, F, Bot
 from aiogram.filters import Command
@@ -24,6 +25,15 @@ SUPPORTED_MIME_TYPES = {
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document",    # docx
 }
 
+SUPPORTED_IMAGE_MIMES = {
+    "image/png",
+    "image/jpeg",
+    "image/jpg",
+    "image/webp",
+    "image/bmp",
+    "image/tiff",
+}
+
 LEGACY_BINARY_MIMES = {
     "application/msword": ".doc → .docx",
     "application/vnd.ms-powerpoint": ".ppt → .pptx",
@@ -40,8 +50,17 @@ CAT_LABEL = {
 }
 
 
+def _image_pdf_filename(original_name: str | None, message_id: int) -> str:
+    """Return a .pdf filename derived from an uploaded image document's name."""
+    if original_name:
+        stem = Path(original_name).stem.strip()
+        if stem:
+            return f"{stem}.pdf"
+    return f"image_{message_id}.pdf"
+
+
 async def _upload_photo_as_pdf_to_channel(bot: Bot, photo_file_id: str, file_name: str) -> tuple[str, int, int]:
-    """Download Telegram photo, convert to PDF in RAM, and upload to storage channel."""
+    """Download Telegram photo/image, convert to PDF in RAM, and upload to storage channel."""
     raw_buf = io.BytesIO()
     await bot.download(photo_file_id, destination=raw_buf)
     raw_buf.seek(0)
@@ -174,6 +193,40 @@ async def on_batch_category(cb: CallbackQuery, state: FSMContext):
     await cb.answer()
 
 
+async def _save_batch_image_as_pdf(
+    message: Message, state: FSMContext, bot: Bot, file_id: str, file_name: str, label: str
+) -> None:
+    """Convert a Telegram photo or image document to PDF and save it in batch mode."""
+    data = await state.get_data()
+    tg_file_id, size_bytes, msg_id = await _upload_photo_as_pdf_to_channel(bot, file_id, file_name)
+
+    repo.save_file_metadata({
+        "owner_id": data["owner_id"],
+        "knowledge_base_id": data["kb_id"],
+        "course_id": data["course_id"],
+        "telegram_file_id": tg_file_id,
+        "telegram_chat_id": STORAGE_CHANNEL_ID,
+        "telegram_message_id": msg_id,
+        "file_name": file_name,
+        "mime_type": "application/pdf",
+        "file_size_bytes": size_bytes,
+        "exam_type": data["exam_type"],
+        "file_category": data["file_category"],
+        "topic": None,
+    })
+
+    batch_count = data.get("batch_count", 0) + 1
+    batch_files = data.get("batch_files", [])
+    batch_files.append(file_name)
+    await state.update_data(batch_count=batch_count, batch_files=batch_files)
+    await message.reply(
+        f"✅ <b>({batch_count}) {label}:</b> <code>{file_name}</code>\n"
+        f"Keep sending, or tap <b>[✅ Done Uploading]</b> when finished.",
+        reply_markup=batch_collecting_keyboard(),
+        parse_mode="HTML",
+    )
+
+
 @router.message(BatchUploadWizard.collecting_files, F.document)
 async def on_batch_file_received(message: Message, state: FSMContext, bot: Bot):
     doc: Document = message.document
@@ -192,8 +245,16 @@ async def on_batch_file_received(message: Message, state: FSMContext, bot: Bot):
         )
         return
 
+    if doc.mime_type in SUPPORTED_IMAGE_MIMES:
+        pdf_name = _image_pdf_filename(doc.file_name, message.message_id)
+        await _save_batch_image_as_pdf(message, state, bot, doc.file_id, pdf_name, "Saved Image as PDF")
+        return
+
     if doc.mime_type not in SUPPORTED_MIME_TYPES:
-        await message.reply(f"⚠️ Skipped <code>{doc.file_name}</code>: Unsupported format (must be PDF, PPTX, or DOCX).", parse_mode="HTML")
+        await message.reply(
+            f"⚠️ Skipped <code>{doc.file_name}</code>: Unsupported format (must be PDF, PPTX, DOCX, or an image).",
+            parse_mode="HTML",
+        )
         return
 
     forwarded = await bot.forward_message(
@@ -233,36 +294,9 @@ async def on_batch_file_received(message: Message, state: FSMContext, bot: Bot):
 
 @router.message(BatchUploadWizard.collecting_files, F.photo)
 async def on_batch_photo_received(message: Message, state: FSMContext, bot: Bot):
-    data = await state.get_data()
     photo = message.photo[-1]
     file_name = f"photo_{message.message_id}.pdf"
-    tg_file_id, size_bytes, msg_id = await _upload_photo_as_pdf_to_channel(bot, photo.file_id, file_name)
-
-    repo.save_file_metadata({
-        "owner_id": data["owner_id"],
-        "knowledge_base_id": data["kb_id"],
-        "course_id": data["course_id"],
-        "telegram_file_id": tg_file_id,
-        "telegram_chat_id": STORAGE_CHANNEL_ID,
-        "telegram_message_id": msg_id,
-        "file_name": file_name,
-        "mime_type": "application/pdf",
-        "file_size_bytes": size_bytes,
-        "exam_type": data["exam_type"],
-        "file_category": data["file_category"],
-        "topic": None,
-    })
-
-    batch_count = data.get("batch_count", 0) + 1
-    batch_files = data.get("batch_files", [])
-    batch_files.append(file_name)
-    await state.update_data(batch_count=batch_count, batch_files=batch_files)
-    await message.reply(
-        f"✅ <b>({batch_count}) Saved Photo as PDF:</b> <code>{file_name}</code>\n"
-        f"Keep sending, or tap <b>[✅ Done Uploading]</b> when finished.",
-        reply_markup=batch_collecting_keyboard(),
-        parse_mode="HTML",
-    )
+    await _save_batch_image_as_pdf(message, state, bot, photo.file_id, file_name, "Saved Photo as PDF")
 
 
 @router.message(BatchUploadWizard.collecting_files, Command("done"))
@@ -327,8 +361,31 @@ async def handle_document(message: Message, state: FSMContext):
         )
         return
 
+    if doc.mime_type in SUPPORTED_IMAGE_MIMES:
+        pdf_name = _image_pdf_filename(doc.file_name, message.message_id)
+        await state.update_data(
+            is_photo=True,
+            photo_file_id=doc.file_id,
+            file_name=pdf_name,
+            mime_type="application/pdf",
+            file_size_bytes=doc.file_size or 0,
+            kb_id=kb["id"],
+            owner_id=kb["owner_id"],
+        )
+        courses = repo.list_courses(kb["id"])
+        await message.reply(
+            f"🖼️ Got your image <b>{doc.file_name or 'image'}</b>! It will be saved as PDF <b>{pdf_name}</b>.\n\nWhich course does it belong to?",
+            reply_markup=course_keyboard(courses),
+            parse_mode="HTML",
+        )
+        await state.set_state(UploadWizard.waiting_for_course_selection)
+        return
+
     if doc.mime_type not in SUPPORTED_MIME_TYPES:
-        await message.reply("⚠️ Unsupported file type. Please send a <b>PDF</b>, <b>PPTX</b>, or <b>DOCX</b> file.", parse_mode="HTML")
+        await message.reply(
+            "⚠️ Unsupported file type. Please send a <b>PDF</b>, <b>PPTX</b>, <b>DOCX</b>, or <b>image</b> file.",
+            parse_mode="HTML",
+        )
         return
 
     await state.update_data(
