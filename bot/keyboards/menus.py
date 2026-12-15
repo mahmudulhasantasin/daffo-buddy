@@ -78,6 +78,27 @@ def oauth_approve_keyboard(state: str) -> InlineKeyboardMarkup:
     return builder.as_markup()
 
 
+def screenshot_duration_keyboard() -> InlineKeyboardMarkup:
+    """Expiry choices shown right after a quick screenshot is received."""
+    builder = InlineKeyboardBuilder()
+    builder.button(text="⏱ 1 ঘণ্টা", callback_data="shotdur:3600")
+    builder.button(text="⏱ 6 ঘণ্টা", callback_data="shotdur:21600")
+    builder.button(text="⏱ 24 ঘণ্টা", callback_data="shotdur:86400")
+    builder.button(text="📌 Permanent", callback_data="shotdur:never")
+    builder.button(text="❌ Cancel", callback_data="shotcancel")
+    builder.adjust(2)
+    return builder.as_markup()
+
+
+def screenshot_saved_keyboard(file_db_id: str) -> InlineKeyboardMarkup:
+    """Actions available on a freshly saved screenshot (by DB file id)."""
+    builder = InlineKeyboardBuilder()
+    builder.button(text="📌 Permanent rakho", callback_data=f"shotperm:{file_db_id}")
+    builder.button(text="🗑 Delete now", callback_data=f"shotdel:{file_db_id}")
+    builder.adjust(2)
+    return builder.as_markup()
+
+
 def batch_collecting_keyboard() -> InlineKeyboardMarkup:
     """Shown while collecting files in batch mode."""
     builder = InlineKeyboardBuilder()

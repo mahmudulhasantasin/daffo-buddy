@@ -33,10 +33,34 @@ def _generate_knowledge_id() -> str:
 _USER_KB_CACHE: dict[int, tuple[dict, dict]] = {}
 
 
+def _sync_user_profile(row: dict, username: str | None, full_name: str | None) -> dict:
+    """BUG FIX: keep username/full_name in sync when a Telegram user renames.
+
+    Previously the first-seen username was cached forever (in RAM and DB), so
+    /share @new_name stopped finding the user after a rename. A None username
+    (user has no public username) never overwrites a stored one.
+    """
+    updates: dict = {}
+    if username is not None and username != row.get("username"):
+        updates["username"] = username
+    if full_name is not None and full_name != row.get("full_name"):
+        updates["full_name"] = full_name
+    if not updates:
+        return row
+    try:
+        _supabase().table("users").update(updates).eq("id", row["id"]).execute()
+    except Exception:
+        pass  # best-effort: still reflect the change in the in-memory cache
+    row.update(updates)
+    return row
+
+
 def get_or_create_user_and_kb(telegram_id: int, username: str | None, full_name: str | None) -> tuple[dict, dict]:
     """Single-query + cached lookup/creation of user and their Knowledge Base."""
     cached = _USER_KB_CACHE.get(telegram_id)
     if cached is not None:
+        user_row, kb_row = cached
+        _sync_user_profile(user_row, username, full_name)
         return cached
 
     db = _supabase()
@@ -45,6 +69,7 @@ def get_or_create_user_and_kb(telegram_id: int, username: str | None, full_name:
         row = res.data[0]
         kbs = row.pop("knowledge_bases", []) or []
         kb = kbs[0] if kbs else _ensure_knowledge_base(row["id"])
+        _sync_user_profile(row, username, full_name)
         _USER_KB_CACHE[telegram_id] = (row, kb)
         return row, kb
 
@@ -188,6 +213,12 @@ def get_file_by_id(file_id: str) -> dict | None:
     return result.data[0] if result.data else None
 
 
+def update_file_topic(file_id: str, topic: str) -> dict | None:
+    """Update a file's topic (used to extend/fire a screenshot's expiry)."""
+    res = _supabase().table("files").update({"topic": topic}).eq("id", file_id).execute()
+    return res.data[0] if res.data else None
+
+
 def delete_file(file_id: str, owner_id: str) -> bool:
     db = _supabase()
     res = db.table("files").delete().eq("id", file_id).eq("owner_id", owner_id).execute()
@@ -233,10 +264,27 @@ def create_oauth_session(state: str, code_challenge: str, client_id: str, redire
     }).execute().data[0]
 
 
+def _oauth_session_expired(session: dict) -> bool:
+    """BUG FIX: oauth_sessions.expires_at (10 min) was stored but never enforced."""
+    raw = session.get("expires_at")
+    if not raw:
+        return False
+    try:
+        exp = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+    except ValueError:
+        return True
+    if exp.tzinfo is None:
+        exp = exp.replace(tzinfo=timezone.utc)
+    return exp < datetime.now(timezone.utc)
+
+
 def get_oauth_session(state: str) -> dict | None:
     db = _supabase()
     result = db.table("oauth_sessions").select("*").eq("state", state).execute()
-    return result.data[0] if result.data else None
+    if not result.data:
+        return None
+    session = result.data[0]
+    return None if _oauth_session_expired(session) else session
 
 
 def approve_oauth_session(state: str, user_id: str, knowledge_id: str, telegram_msg_id: int) -> dict:
@@ -263,6 +311,8 @@ def use_oauth_code(code: str) -> dict | None:
     if not result.data:
         return None
     session = result.data[0]
+    if _oauth_session_expired(session):  # BUG FIX: expired codes must not redeem
+        return None
     db.table("oauth_sessions").update({"status": "used"}).eq("id", session["id"]).execute()
     return session
 
@@ -297,6 +347,11 @@ def validate_refresh_token(refresh_token: str) -> dict | None:
 
 def revoke_all_tokens_for_user(user_id: str) -> None:
     _supabase().table("access_tokens").update({"revoked": True}).eq("user_id", user_id).execute()
+
+
+def revoke_refresh_token(record_id: str) -> None:
+    """Revoke one refresh token (used on rotation so the old token cannot be replayed)."""
+    _supabase().table("access_tokens").update({"revoked": True}).eq("id", record_id).execute()
 
 
 def list_active_tokens_for_user(user_id: str) -> list[dict]:

@@ -1,4 +1,6 @@
 """/start and /connect handlers."""
+import html
+
 from aiogram import Router, F
 from aiogram.filters import CommandStart, Command
 from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
@@ -18,11 +20,13 @@ async def cmd_start(message: Message):
     )
     first_name = message.from_user.first_name or "bestie"
     await message.answer(
-        f"✨ <b>Hey pookie!</b> ({first_name}) 💕\n"
+        f"✨ <b>Hey pookie!</b> ({html.escape(str(first_name))}) 💕\n"
         f"Welcome to <b>Daffo Buddy</b> — your personal AI study bestie!\n\n"
-        f"🎓 Your Knowledge ID: <code>{kb['knowledge_id']}</code>\n\n"
+        f"🎓 Your Knowledge ID: <code>{html.escape(str(kb['knowledge_id']))}</code>\n\n"
         f"📁 <b>Upload files:</b> Send any PDF, PPTX, DOCX, or photo right here — or use /batch to upload/forward multiple files at once!\n\n"
         f"<b>Commands:</b>\n"
+        f"  /shot — Quick temporary screenshot (gets a SHOT-XXXX ID for ChatGPT)\n"
+        f"  /shots — List active screenshots with IDs\n"
         f"  /batch — Bulk/multiple file upload for a course\n"
         f"  /connect — Connect ChatGPT or Gemini\n"
         f"  /courses — View your courses\n"
@@ -64,9 +68,9 @@ async def cmd_courses(message: Message):
     if not courses:
         await message.answer("📭 You have no courses yet. Upload a file to create your first course!")
         return
-    lines = [f"📚 <b>Your Courses ({kb['knowledge_id']}):</b>\n"]
+    lines = [f"📚 <b>Your Courses ({html.escape(str(kb['knowledge_id']))}):</b>\n"]
     for c in courses:
-        lines.append(f"  • <b>{c['course_code']}</b> — {c['course_name']}")
+        lines.append(f"  • <b>{html.escape(str(c['course_code']))}</b> — {html.escape(str(c['course_name']))}")
     await message.answer("\n".join(lines), parse_mode="HTML")
 
 
@@ -81,13 +85,13 @@ async def cmd_files(message: Message):
         await message.answer("📭 No files uploaded yet. Send a PDF/PPTX/DOCX or use /batch!")
         return
 
-    lines = [f"🗂️ <b>Your Files ({len(files)} total — {kb['knowledge_id']}):</b>\n"]
+    lines = [f"🗂️ <b>Your Files ({len(files)} total — {html.escape(str(kb['knowledge_id']))}):</b>\n"]
     for f in files[:25]:
         c_code = f.get("courses", {}).get("course_code", "Course")
         size_mb = (f.get("file_size_bytes") or 0) / (1024 * 1024)
         lines.append(
-            f"• <b>[{c_code}]</b> <code>{f['file_name']}</code>\n"
-            f"  <i>{f['exam_type']} • {f['file_category']} • {size_mb:.2f} MB</i>"
+            f"• <b>[{html.escape(str(c_code))}]</b> <code>{html.escape(str(f['file_name']))}</code>\n"
+            f"  <i>{html.escape(str(f['exam_type']))} • {html.escape(str(f['file_category']))} • {size_mb:.2f} MB</i>"
         )
     if len(files) > 25:
         lines.append(f"\n<i>...and {len(files) - 25} more files. Ask your AI assistant to search all files!</i>")
@@ -112,7 +116,7 @@ async def cmd_devices(message: Message):
     lines = [f"📱 <b>Connected AI Clients ({len(tokens)} active):</b>\n"]
     for t in tokens[:10]:
         issued = str(t.get("issued_at", ""))[:10]
-        lines.append(f"  • <b>{t['client_id']}</b> (connected {issued})")
+        lines.append(f"  • <b>{html.escape(str(t['client_id']))}</b> (connected {html.escape(issued)})")
     lines.append("\nTo disconnect all AI clients, send /logout")
     await message.answer("\n".join(lines), parse_mode="HTML")
 
@@ -137,6 +141,8 @@ async def cmd_help(message: Message):
         "• <b>Batch Upload:</b> Use /batch to upload or FORWARD multiple files for the same course all at once!\n\n"
         "<b>Manage files:</b>\n"
         "• Use /files to list files and /delete to remove any unwanted file or course.\n\n"
+        "<b>Quick screenshot:</b>\n"
+        "• /shot দিয়ে photo বা PNG/JPG file পাঠাও — SHOT-XXXX ID পাবা, 1h/6h/24h/permanent বাছতে পারবা। ChatGPT (MCP) কে ID টা বললেই exact screenshot টা দেখবে। /shots = active গুলোর list।\n\n"
         "<b>Forwarding files:</b>\n"
         "You can forward notes/slides directly from any Telegram channel, CR group, or chat into the bot.\n\n"
         "<b>File categories:</b>\n"

@@ -45,4 +45,14 @@ def get_accessible_file(file_id: str, caller_user_id: Optional[str]) -> dict:
         raise LookupError(f"File '{file_id}' not found.")
     if not repo.can_access_file(f, caller_user_id):
         raise PermissionError("You do not have permission to access this file.")
+    # Temporary screenshots stop being accessible the moment they expire,
+    # for MCP and REST alike (bot /shots is the only place they still list).
+    from server.services.screenshot import is_screenshot_expired, parse_screenshot_topic
+
+    parsed = parse_screenshot_topic(f.get("topic"))
+    if parsed and is_screenshot_expired(parsed):
+        raise LookupError(
+            f"Screenshot {parsed['screenshot_id']} expired at {parsed['expires_at']}. "
+            "Ask the student to send a new screenshot with /shot."
+        )
     return f

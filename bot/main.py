@@ -44,6 +44,8 @@ async def init_bot() -> tuple[Bot, Dispatcher]:
         try:
             await bot_instance.set_my_commands([
                 BotCommand(command="start", description="Start bot & get your Knowledge ID"),
+                BotCommand(command="shot", description="Quick temporary screenshot with an ID"),
+                BotCommand(command="shots", description="List active screenshots + IDs"),
                 BotCommand(command="batch", description="Upload/forward multiple files at once"),
                 BotCommand(command="done", description="Finish batch upload"),
                 BotCommand(command="cancel", description="Cancel active upload"),

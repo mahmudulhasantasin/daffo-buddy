@@ -19,6 +19,8 @@ from server.services.file_service import (
     PPTX_MIME,
     file_to_info,
     filter_kb_files,
+    list_screenshot_files,
+    resolve_screenshot,
     search_kb_files,
     inspect_non_pdf_content,
 )
@@ -259,5 +261,73 @@ def create_mcp_server() -> MCPServer:
         caller = get_caller()
         kb = resolve_accessible_kb(caller.get("user_id"), caller.get("kb_id"), knowledge_id)
         return search_kb_files(kb["id"], query)
+
+    # -----------------------------------------------------------------
+    # Tool 8: list_screenshots
+    # -----------------------------------------------------------------
+    @app.tool(
+        name="list_screenshots",
+        description=(
+            "List the student's TEMPORARY screenshots (quick captures sent with /shot in "
+            "Telegram), newest first. Each has a short screenshot_id like 'SHOT-A3K9' that "
+            "the student can quote in chat, plus its expiry time. Expired screenshots are "
+            "hidden unless include_expired=true. knowledge_id: optional student Knowledge ID."
+        ),
+    )
+    async def list_screenshots(
+        include_expired: bool = False,
+        knowledge_id: Optional[str] = None,
+    ) -> List[Dict[str, Any]]:
+        caller = get_caller()
+        kb = resolve_accessible_kb(caller.get("user_id"), caller.get("kb_id"), knowledge_id)
+        return [file_to_info(row) for row, _parsed in list_screenshot_files(kb["id"], include_expired=include_expired)]
+
+    # -----------------------------------------------------------------
+    # Tool 9: get_screenshot
+    # -----------------------------------------------------------------
+    @app.tool(
+        name="get_screenshot",
+        description=(
+            "Fetch ONE temporary screenshot as an image for vision analysis. Pass the "
+            "screenshot_id the student quotes (e.g. 'SHOT-A3K9', or just 'A3K9') — this is "
+            "how you pick the exact screenshot when several were sent. Omit code to get the "
+            "latest unexpired screenshot (when the student says 'my latest/last screenshot'). "
+            "Returns the page image plus its ID, caption and expiry. If it has expired, say "
+            "so and ask the student to send a new one with /shot in Telegram. "
+            "knowledge_id: optional student Knowledge ID."
+        ),
+    )
+    async def get_screenshot(
+        code: Optional[str] = None,
+        knowledge_id: Optional[str] = None,
+    ) -> List[Union[types.TextContent, types.ImageContent]]:
+        caller = get_caller()
+        kb = resolve_accessible_kb(caller.get("user_id"), caller.get("kb_id"), knowledge_id)
+        row, parsed, status = resolve_screenshot(kb["id"], code)
+        if status == "expired" and parsed:
+            raise ValueError(
+                f"Screenshot {parsed['screenshot_id']} expired at {parsed['expires_at']}. "
+                "Tell the student to send a new screenshot with /shot in Telegram."
+            )
+        if row is None:
+            active = [p["screenshot_id"] for _r, p in list_screenshot_files(kb["id"])]
+            hint = f" Active screenshot IDs: {', '.join(active)}." if active else ""
+            raise ValueError(
+                "No active temporary screenshot found."
+                f"{hint} Ask the student to send one with /shot in Telegram, then quote its ID."
+            )
+
+        info = file_to_info(row)
+        info["screenshot_status"] = status
+        info["screenshot_caption"] = parsed["caption"] if parsed else None
+        if row.get("mime_type") != "application/pdf":
+            return [types.TextContent(type="text", text=json.dumps(info, indent=2, default=str))]
+
+        pic_bytes = await fetch_telegram_file_bytes(row["telegram_file_id"])
+        png_bytes, p_num, total_pages = render_pdf_page_to_png(pic_bytes, 1, 2.0)
+        return [
+            types.TextContent(type="text", text=json.dumps(info, indent=2, default=str)),
+            types.ImageContent(type="image", data=base64.b64encode(png_bytes).decode("ascii"), mimeType="image/png"),
+        ]
 
     return app

@@ -22,6 +22,9 @@ from server.services.file_service import (
     PPTX_MIME,
     file_to_info,
     filter_kb_files,
+    list_screenshot_files,
+    resolve_screenshot,
+    screenshot_expired,
     search_kb_files,
     inspect_non_pdf_content,
 )
@@ -140,12 +143,14 @@ def create_app() -> FastAPI:
         if not verify_signed_url(file_id, exp, sig):
             raise HTTPException(status_code=403, detail="Invalid or expired download link.")
         f = repo.get_file_by_id(file_id)
-        if not f:
-            raise HTTPException(status_code=404, detail="File not found.")
+        if not f or screenshot_expired(f):
+            raise HTTPException(status_code=404, detail="File not found or screenshot expired.")
+        # BUG FIX: a quote/newline in a user filename would corrupt the header.
+        safe_name = str(f["file_name"]).replace('"', "_").replace("\n", "_").replace("\r", "_")
         return StreamingResponse(
             stream_telegram_file(f["telegram_file_id"]),
             media_type=f["mime_type"],
-            headers={"Content-Disposition": f'attachment; filename="{f["file_name"]}"'},
+            headers={"Content-Disposition": f'attachment; filename="{safe_name}"'},
         )
 
     @app.get("/api/files/{file_id}/pages/{page_number}", tags=["Files"])
@@ -157,12 +162,15 @@ def create_app() -> FastAPI:
         if not verify_signed_url(file_id, exp, sig):
             raise HTTPException(status_code=403, detail="Invalid or expired preview link.")
         f = repo.get_file_by_id(file_id)
-        if not f:
-            raise HTTPException(status_code=404, detail="File not found.")
+        if not f or screenshot_expired(f):
+            raise HTTPException(status_code=404, detail="File not found or screenshot expired.")
         file_bytes = await fetch_telegram_file_bytes(f["telegram_file_id"])
 
         if f["mime_type"] == "application/pdf":
-            png_bytes, p_num, total = render_pdf_page_to_png(file_bytes, page_number, scale)
+            try:
+                png_bytes, p_num, total = render_pdf_page_to_png(file_bytes, page_number, scale)
+            except ValueError as e:  # BUG FIX: invalid page was an uncaught 500
+                raise HTTPException(status_code=400, detail=str(e))
             media_type = "image/png"
         elif f["mime_type"] == PPTX_MIME:
             try:
@@ -280,6 +288,40 @@ def create_app() -> FastAPI:
         """Search academic files by keyword in file name, course code, course name, or topic."""
         kb = resolve_request_kb(request, knowledge_id)
         return search_kb_files(kb["id"], query)
+
+    @app.get(
+        "/api/screenshots",
+        tags=["Academic Materials"],
+        summary="List Temporary Screenshots",
+        operation_id="list_screenshots",
+    )
+    async def list_screenshots_api(
+        request: Request,
+        include_expired: bool = Query(False, description="Include expired screenshots"),
+        knowledge_id: Optional[str] = Query(None, description="Optional student Knowledge ID (e.g. UNI-ICM9V)"),
+    ):
+        """List temporary screenshots (each with its SHOT-XXXX ID and expiry), newest first."""
+        kb = resolve_request_kb(request, knowledge_id)
+        return [file_to_info(row) for row, _p in list_screenshot_files(kb["id"], include_expired=include_expired)]
+
+    @app.get(
+        "/api/screenshots/{code}",
+        tags=["Academic Materials"],
+        summary="Get Temporary Screenshot by ID",
+        operation_id="get_screenshot",
+    )
+    async def get_screenshot_api(request: Request, code: str):
+        """Resolve a temporary screenshot by code (e.g. SHOT-A3K9 or A3K9); latest when code='latest'."""
+        kb = resolve_request_kb(request, None)
+        use_code = None if code.strip().lower() == "latest" else code
+        row, parsed, shot_status = resolve_screenshot(kb["id"], use_code)
+        if shot_status == "expired" and parsed:
+            raise HTTPException(status_code=404, detail=f"Screenshot {parsed['screenshot_id']} expired at {parsed['expires_at']}.")
+        if row is None:
+            raise HTTPException(status_code=404, detail="No active temporary screenshot found.")
+        info = file_to_info(row)
+        info["screenshot_status"] = shot_status
+        return info
 
     @app.get(
         "/api/files/{file_id}",

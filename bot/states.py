@@ -12,6 +12,11 @@ class UploadWizard(StatesGroup):
     confirming_metadata          = State()   # show summary → Confirm or Edit
 
 
+class ScreenshotWizard(StatesGroup):
+    waiting_for_image = State()    # next photo / image document -> quick screenshot
+    choosing_duration = State()    # 1h / 6h / 24h / permanent buttons
+
+
 class BatchUploadWizard(StatesGroup):
     waiting_for_course_selection = State()   # choose or create course
     waiting_for_new_course_code  = State()   # new course code

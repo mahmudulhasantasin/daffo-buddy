@@ -2,6 +2,14 @@
 from __future__ import annotations
 from typing import Optional
 from database import repository as repo
+from server.services.screenshot import (
+    extract_screenshots,
+    find_screenshot_by_code,
+    is_screenshot_expired,
+    latest_screenshot,
+    parse_screenshot_topic,
+    screenshot_remaining_seconds,
+)
 from server.services.signed_url import generate_signed_download_url, generate_signed_preview_url
 from server.services.telegram import fetch_telegram_file_bytes
 from server.services.text_extract import extract_docx_text, inspect_pptx
@@ -31,8 +39,14 @@ def normalize_file_category(file_category: Optional[str]) -> Optional[str]:
     return CATEGORY_ALIASES.get(clean, clean)
 
 
+def screenshot_expired(f: dict) -> bool:
+    """True when the row is a temporary screenshot past its expiry."""
+    return is_screenshot_expired(parse_screenshot_topic(f.get("topic")))
+
+
 def file_to_info(f: dict) -> dict:
     """Convert DB file row to safe AI-facing dict (no Telegram internals)."""
+    shot = parse_screenshot_topic(f.get("topic"))
     return {
         "file_id": f["id"],
         "file_name": f["file_name"],
@@ -44,6 +58,12 @@ def file_to_info(f: dict) -> dict:
         "course_code": f.get("courses", {}).get("course_code", ""),
         "course_name": f.get("courses", {}).get("course_name", ""),
         "uploaded_at": str(f["uploaded_at"]),
+        # Temporary-screenshot identity (None for ordinary files). The bot
+        # shows the student this ID, e.g. SHOT-A3K9, to reference it in chat.
+        "screenshot_id": shot["screenshot_id"] if shot else None,
+        "screenshot_expires_at": shot["expires_at"] if shot else None,
+        "screenshot_remaining_seconds": screenshot_remaining_seconds(shot) if shot else None,
+        "is_temporary_screenshot": bool(shot),
         "download_url": generate_signed_download_url(f["id"]),
         "preview_url_template": generate_signed_preview_url(f["id"]),
     }
@@ -79,7 +99,8 @@ def filter_kb_files(
     norm_exam = exam_type.strip().lower() if exam_type else None
     norm_cat = normalize_file_category(file_category)
     files = repo.list_files(kb_id, course_id=course_id, exam_type=norm_exam, file_category=norm_cat)
-    return [file_to_info(f) for f in files]
+    # Expired temporary screenshots are gone for all normal purposes.
+    return [file_to_info(f) for f in files if not screenshot_expired(f)]
 
 
 def search_kb_files(kb_id: str, query: str) -> list[dict]:
@@ -88,14 +109,41 @@ def search_kb_files(kb_id: str, query: str) -> list[dict]:
     q = query.strip().lower()
     matched = [
         f for f in all_files
-        if q in (f.get("file_name") or "").lower()
-        or q in (f.get("topic") or "").lower()
-        or q in (f.get("exam_type") or "").lower()
-        or q in (f.get("file_category") or "").lower()
-        or q in (f.get("courses", {}).get("course_code") or "").lower()
-        or q in (f.get("courses", {}).get("course_name") or "").lower()
+        if not screenshot_expired(f)
+        and (
+            q in (f.get("file_name") or "").lower()
+            or q in (f.get("topic") or "").lower()
+            or q in (f.get("exam_type") or "").lower()
+            or q in (f.get("file_category") or "").lower()
+            or q in (f.get("courses", {}).get("course_code") or "").lower()
+            or q in (f.get("courses", {}).get("course_name") or "").lower()
+        )
     ]
     return [file_to_info(f) for f in matched]
+
+
+def list_screenshot_files(kb_id: str, include_expired: bool = False) -> list[tuple[dict, dict]]:
+    """[(row, parsed), ...] temporary screenshots in a KB, newest first."""
+    return extract_screenshots(repo.list_files(kb_id), include_expired=include_expired)
+
+
+def resolve_screenshot(kb_id: str, code: Optional[str] = None) -> tuple[Optional[dict], Optional[dict], str]:
+    """Resolve a screenshot by ID/code, or the latest unexpired one if code is None.
+
+    Returns (row, parsed, status) where status is one of
+    'ok' | 'latest' | 'expired' | 'not_found'. When status is 'expired',
+    row is None and parsed describes the expired screenshot.
+    """
+    files = repo.list_files(kb_id)
+    if code:
+        row, parsed = find_screenshot_by_code(files, code, include_expired=True)
+        if row is None:
+            return None, parsed, ("expired" if parsed else "not_found")
+        if screenshot_expired(row):
+            return None, parsed, "expired"
+        return row, parsed, "ok"
+    row, parsed = latest_screenshot(files)
+    return (row, parsed, "latest") if row else (None, None, "not_found")
 
 
 async def inspect_non_pdf_content(f: dict, info: dict) -> dict:

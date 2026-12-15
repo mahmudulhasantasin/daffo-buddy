@@ -318,6 +318,9 @@ async def token_endpoint(
         user_id = record["user_id"]
         kb_id = record["knowledge_base_id"]
         scope = record["scope"]
+        # BUG FIX: rotation issued a new refresh token but left the old one
+        # valid for 30 days (replayable). Revoke the consumed token now.
+        repo.revoke_refresh_token(record["id"])
 
     else:
         raise HTTPException(status_code=400, detail=f"Unsupported grant_type: {grant_type}")

@@ -62,6 +62,12 @@ Studying with lecture slides and notes by uploading them directly into ChatGPT o
 2. Select the Course, Exam Type, and Category **once**.
 3. Send or forward **10, 20, or more files/photos** straight from your class/CR Telegram groups—the bot saves every file automatically with zero extra prompts until you tap **✅ Done Uploading** or send `/done`.
 
+#### Option C: Quick Screenshot Mode (`/shot`) — Temporary, With an ID
+1. Send `/shot`, then send a photo **or an image file (PNG/JPG)** — no course/category tagging.
+2. Pick how long to keep it: **1h / 6h / 24h / Permanent**.
+3. The bot replies with a short ID like **`SHOT-A3K9`**. In your MCP-connected ChatGPT/Gemini, say *"SHOT-A3K9 screenshot ta dekhe bujhao"* and the AI fetches exactly that screenshot — or just say *"my latest screenshot"* to get the newest active one.
+4. Expired screenshots disappear automatically; use `/shots` to list active IDs. After saving you can also tap **📌 Permanent rakho** or **🗑 Delete now**.
+
 ---
 
 ### Step 3: Connect Your AI Assistant (ChatGPT, Gemini, Claude)
@@ -143,6 +149,8 @@ Once connected, try prompts like these:
 | Command | Description |
 | :--- | :--- |
 | `/start` | Start the bot and get your unique Knowledge ID |
+| `/shot` | Quick temporary screenshot — photo/PNG/JPG file, gets a `SHOT-XXXX` ID |
+| `/shots` | List active temporary screenshots with IDs and time left |
 | `/batch` | Upload or forward multiple files for a course at once |
 | `/done` | Finish an active batch upload session |
 | `/cancel` | Cancel an active upload wizard |
@@ -189,7 +197,7 @@ Daffo Buddy uses a **zero-cost hybrid architecture** combining Telegram's unlimi
 | Component | Responsibility | Technology |
 | :--- | :--- | :--- |
 | **Telegram Bot** | File/photo ingestion, `/batch` forwarding, `/delete`, OAuth buttons, sharing controls | `aiogram 3.x` (Webhook + Polling) |
-| **MCP Server** | Exposes 7 async-isolated tools (`list_courses`, `list_files`, `preview_file_page`, etc.) | Official `mcp` SDK (`/mcp` & `/sse`) |
+| **MCP Server** | Exposes 9 async-isolated tools (`list_courses`, `list_files`, `preview_file_page`, `list_screenshots`, `get_screenshot`, etc.) | Official `mcp` SDK (`/mcp` & `/sse`) |
 | **OpenAPI REST API** | Mirrors all tools as REST endpoints for Custom GPT Actions & Web apps | `FastAPI` + `OpenAPI 3.1` |
 | **Vision & Text Engine** | Extracts PPTX/DOCX text, tables, & notes; detects mixed-slide diagrams; renders PDF/PPTX PNGs with 5-min RAM cache | `pypdfium2`, `python-pptx`, `python-docx`, `Pillow` |
 | **Security & Storage** | PKCE OAuth 2.1 with rate limiting, strict KB visibility isolation, HMAC-signed URLs (5-min TTL) | `Supabase PostgreSQL` + `python-jose` |
