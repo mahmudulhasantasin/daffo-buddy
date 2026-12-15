@@ -22,7 +22,7 @@ Studying with lecture slides and notes by uploading them directly into ChatGPT o
 
 **Daffo Buddy solves all of these permanently:**
 - 📁 **Unlimited Free Cloud Storage:** Files live in Telegram's cloud storage. You never attach files in chat, so **your ChatGPT file upload limit never runs out**.
-- 👁️ **Slide-by-Slide AI Vision Tutoring:** ChatGPT and Gemini inspect high-resolution slide images and PDF pages on demand—reading circuit diagrams, graphs, and equations just like a private tutor.
+- 👁️ **Slide-by-Slide AI Vision Tutoring:** ChatGPT and Gemini inspect PDF page renders and PPTX slide images on demand—reading circuit diagrams, graphs, and equations just like a private tutor.
 - ⚡ **Smart Token Optimization:** Instead of loading 50 slides at once, the AI fetches only the specific slide or page you are studying, keeping chats fast and accurate.
 
 ---
@@ -35,6 +35,7 @@ Studying with lecture slides and notes by uploading them directly into ChatGPT o
 - **SSE MCP URL:** `https://daffo-buddy.onrender.com/sse`
 - **OpenAPI Schema (ChatGPT Actions / Gemini):** `https://daffo-buddy.onrender.com/openapi.json`
 - **Interactive Swagger Docs:** `https://daffo-buddy.onrender.com/docs`
+- **Temporary Screenshots (REST):** `GET /api/screenshots` and `GET /api/screenshots/{code}` (e.g. `SHOT-A3K9`) — also exposed to MCP AI clients as `list_screenshots` / `get_screenshot`
 
 ---
 
@@ -50,7 +51,7 @@ Studying with lecture slides and notes by uploading them directly into ChatGPT o
 ### Step 2: Upload Your Study Materials
 
 #### Option A: Single File or Photo Upload
-1. Send or forward any **PDF**, **PPTX**, or **DOCX** file (up to 10 MB) — or send a **photo** of whiteboard/handwritten notes (auto-converted to PDF) — to the bot.
+1. Send or forward any **PDF**, **PPTX**, or **DOCX** file (up to 10 MB) — or send a **photo** or **image file (PNG/JPG/WebP)** of whiteboard/handwritten notes (auto-converted to PDF) — to the bot.
 2. Tap through 3 quick inline prompts (and use **✏️ Edit** anytime before confirming):
    - **Course Code & Name** (e.g., `CSE215 — EDC`)
    - **Exam Type:** Midterm / Final / Both / Quiz / Other
@@ -138,7 +139,10 @@ Once connected, try prompts like these:
 #### 5. Concept & Intuition Building
 > *"Explain the diode knee voltage and breakdown region shown on slide 10 using a simple real-world analogy."*
 
-#### 6. Studying with Friends (Knowledge Sharing)
+#### 6. Quick Screenshot (by ID — best when you sent many)
+> *"SHOT-A3K9 screenshot ta dekhe bujhao ki lekha ache, step-by-step solve koro."* (Omit the ID — *"my latest screenshot dekho"* — to get the newest active screenshot instead.)
+
+#### 7. Studying with Friends (Knowledge Sharing)
 > First share via `/share @friend` or set `/visibility` to **Public** in Telegram. Then your classmate can ask their own AI chat:  
 > *"My friend's Knowledge ID is UNI-ICM9V. Show me their CSE 215 lecture slides and notes."*
 
@@ -187,7 +191,7 @@ Daffo Buddy uses a **zero-cost hybrid architecture** combining Telegram's unlimi
 2. **Zero-Limit On-Demand Study Flow**
    - Student asks: *"Teach me slide 1 of `CSE_215-L14.pptx`"*
    - AI calls `preview_file_page(file_id, page=1)` via MCP or OpenAPI.
-   - FastAPI verifies access in Supabase, fetches the original file from Telegram Cloud, and extracts the high-resolution Slide 1 PNG image.
+   - FastAPI verifies access in Supabase, fetches the original file from Telegram Cloud, and returns that page/slide as an image (PDF pages are rendered to PNG; PPTX slides return their embedded images).
    - AI inspects the circuit/diagram via Vision and explains it step-by-step without hitting chat file upload limits.
 
 </details>
@@ -199,7 +203,7 @@ Daffo Buddy uses a **zero-cost hybrid architecture** combining Telegram's unlimi
 | **Telegram Bot** | File/photo ingestion, `/batch` forwarding, `/delete`, OAuth buttons, sharing controls | `aiogram 3.x` (Webhook + Polling) |
 | **MCP Server** | Exposes 9 async-isolated tools (`list_courses`, `list_files`, `preview_file_page`, `list_screenshots`, `get_screenshot`, etc.) | Official `mcp` SDK (`/mcp` & `/sse`) |
 | **OpenAPI REST API** | Mirrors all tools as REST endpoints for Custom GPT Actions & Web apps | `FastAPI` + `OpenAPI 3.1` |
-| **Vision & Text Engine** | Extracts PPTX/DOCX text, tables, & notes; detects mixed-slide diagrams; renders PDF/PPTX PNGs with 5-min RAM cache | `pypdfium2`, `python-pptx`, `python-docx`, `Pillow` |
+| **Vision & Text Engine** | Extracts PPTX/DOCX text, tables, & notes; detects mixed-slide diagrams; renders PDF pages to PNG and extracts PPTX embedded slide images, with 5-min RAM cache | `pypdfium2`, `python-pptx`, `python-docx`, `Pillow` |
 | **Security & Storage** | PKCE OAuth 2.1 with rate limiting, strict KB visibility isolation, HMAC-signed URLs (5-min TTL) | `Supabase PostgreSQL` + `python-jose` |
 
 ---
