@@ -30,10 +30,36 @@ from server.services.text_extract import extract_pptx_slide_images
 
 logger = logging.getLogger("daffo.mcp.tools")
 
+READ_ONLY_ANNOTATIONS = types.ToolAnnotations(
+    readOnlyHint=True,
+    destructiveHint=False,
+    idempotentHint=True,
+    openWorldHint=False,
+)
+
 # Request-scoped ContextVar prevents cross-user race conditions under concurrent HTTP calls.
 _caller_ctx: ContextVar[Dict[str, Optional[str]]] = ContextVar(
     "daffo_mcp_caller", default={"user_id": None, "kb_id": None}
 )
+
+
+def _compact_file_item(info: Dict[str, Any]) -> Dict[str, Any]:
+    """Slim down file_to_info for list/search MCP responses so large KBs stay well under client limits."""
+    item: Dict[str, Any] = {
+        "file_id": info["file_id"],
+        "file_name": info["file_name"],
+        "course_code": info["course_code"],
+        "course_name": info["course_name"],
+        "exam_type": info["exam_type"],
+        "file_category": info["file_category"],
+        "file_size_bytes": info["file_size_bytes"],
+        "download_url": info["download_url"],
+    }
+    if info.get("topic"):
+        item["topic"] = info["topic"]
+    if info.get("screenshot_id"):
+        item["screenshot_id"] = info["screenshot_id"]
+    return item
 
 
 def create_mcp_server() -> MCPServer:
@@ -57,6 +83,7 @@ def create_mcp_server() -> MCPServer:
     # -----------------------------------------------------------------
     @app.tool(
         name="get_knowledge_base",
+        annotations=READ_ONLY_ANNOTATIONS,
         description=(
             "Returns Knowledge Base info and available courses for a student. "
             "Call this first to discover courses and files. "
@@ -88,23 +115,27 @@ def create_mcp_server() -> MCPServer:
     # -----------------------------------------------------------------
     @app.tool(
         name="list_courses",
+        annotations=READ_ONLY_ANNOTATIONS,
         description="List all enrolled/saved academic courses. Optional knowledge_id (e.g. 'UNI-ICM9V').",
     )
-    async def list_courses(knowledge_id: Optional[str] = None) -> List[Dict[str, Any]]:
+    async def list_courses(knowledge_id: Optional[str] = None) -> Dict[str, Any]:
         caller = get_caller()
         kb = resolve_accessible_kb(caller.get("user_id"), caller.get("kb_id"), knowledge_id)
-        return repo.list_courses(kb["id"])
+        courses = repo.list_courses(kb["id"])
+        return {"total": len(courses), "courses": courses}
 
     # -----------------------------------------------------------------
     # Tool 3: list_files
     # -----------------------------------------------------------------
     @app.tool(
         name="list_files",
+        annotations=READ_ONLY_ANNOTATIONS,
         description=(
             "List academic files (lecture slides, notes, assignments, question papers). "
             "Filtered by course_code (e.g. 'CSE 215'), exam_type (midterm/final/both/quiz/other), "
             "and/or file_category (lecture_slide/class_note/previous_question/assignment/lab_report/book_reference/other). "
-            "Returns file metadata and download URLs. knowledge_id: optional student Knowledge ID."
+            "Supports limit/offset pagination. Returns total count, file metadata, and download URLs. "
+            "knowledge_id: optional student Knowledge ID."
         ),
     )
     async def list_files(
@@ -112,16 +143,29 @@ def create_mcp_server() -> MCPServer:
         exam_type: Optional[str] = None,
         file_category: Optional[str] = None,
         knowledge_id: Optional[str] = None,
-    ) -> List[Dict[str, Any]]:
+        limit: int = 100,
+        offset: int = 0,
+    ) -> Dict[str, Any]:
         caller = get_caller()
         kb = resolve_accessible_kb(caller.get("user_id"), caller.get("kb_id"), knowledge_id)
-        return filter_kb_files(kb["id"], course_code, exam_type, file_category)
+        all_files = filter_kb_files(kb["id"], course_code, exam_type, file_category)
+        safe_offset = max(0, offset)
+        safe_limit = max(1, min(limit, 200))
+        page = [_compact_file_item(f) for f in all_files[safe_offset : safe_offset + safe_limit]]
+        return {
+            "total": len(all_files),
+            "returned": len(page),
+            "offset": safe_offset,
+            "has_more": (safe_offset + len(page)) < len(all_files),
+            "files": page,
+        }
 
     # -----------------------------------------------------------------
     # Tool 4: get_file_metadata
     # -----------------------------------------------------------------
     @app.tool(
         name="get_file_metadata",
+        annotations=READ_ONLY_ANNOTATIONS,
         description="Get metadata and a signed download URL for a specific file by file_id.",
     )
     async def get_file_metadata(file_id: str) -> Dict[str, Any]:
@@ -134,6 +178,7 @@ def create_mcp_server() -> MCPServer:
     # -----------------------------------------------------------------
     @app.tool(
         name="get_original_file",
+        annotations=READ_ONLY_ANNOTATIONS,
         description=(
             "Retrieve an original academic file. "
             "For PDFs <= 200 KB: returns inline binary (BlobResource). "
@@ -196,6 +241,7 @@ def create_mcp_server() -> MCPServer:
     # -----------------------------------------------------------------
     @app.tool(
         name="preview_file_page",
+        annotations=READ_ONLY_ANNOTATIONS,
         description=(
             "Render or extract a specific page or slide of a PDF or PPTX file as image(s). "
             "Use this to inspect diagrams, circuit schematics, equations, tables, or lecture slides. "
@@ -251,22 +297,25 @@ def create_mcp_server() -> MCPServer:
     # -----------------------------------------------------------------
     @app.tool(
         name="search_files",
+        annotations=READ_ONLY_ANNOTATIONS,
         description=(
             "Search files by keyword in file name, course, category, exam type, or topic. "
             "Returns matching files with metadata and download URLs. "
             "knowledge_id: optional student ID (e.g. 'UNI-ICM9V')."
         ),
     )
-    async def search_files(query: str, knowledge_id: Optional[str] = None) -> List[Dict[str, Any]]:
+    async def search_files(query: str, knowledge_id: Optional[str] = None) -> Dict[str, Any]:
         caller = get_caller()
         kb = resolve_accessible_kb(caller.get("user_id"), caller.get("kb_id"), knowledge_id)
-        return search_kb_files(kb["id"], query)
+        matches = [_compact_file_item(f) for f in search_kb_files(kb["id"], query)]
+        return {"total": len(matches), "files": matches}
 
     # -----------------------------------------------------------------
     # Tool 8: list_screenshots
     # -----------------------------------------------------------------
     @app.tool(
         name="list_screenshots",
+        annotations=READ_ONLY_ANNOTATIONS,
         description=(
             "List the student's TEMPORARY screenshots (quick captures sent with /shot in "
             "Telegram), newest first. Each has a short screenshot_id like 'SHOT-A3K9' that "
@@ -277,16 +326,18 @@ def create_mcp_server() -> MCPServer:
     async def list_screenshots(
         include_expired: bool = False,
         knowledge_id: Optional[str] = None,
-    ) -> List[Dict[str, Any]]:
+    ) -> Dict[str, Any]:
         caller = get_caller()
         kb = resolve_accessible_kb(caller.get("user_id"), caller.get("kb_id"), knowledge_id)
-        return [file_to_info(row) for row, _parsed in list_screenshot_files(kb["id"], include_expired=include_expired)]
+        shots = [file_to_info(row) for row, _parsed in list_screenshot_files(kb["id"], include_expired=include_expired)]
+        return {"total": len(shots), "screenshots": shots}
 
     # -----------------------------------------------------------------
     # Tool 9: get_screenshot
     # -----------------------------------------------------------------
     @app.tool(
         name="get_screenshot",
+        annotations=READ_ONLY_ANNOTATIONS,
         description=(
             "Fetch ONE temporary screenshot as an image for vision analysis. Pass the "
             "screenshot_id the student quotes (e.g. 'SHOT-A3K9', or just 'A3K9') — this is "
