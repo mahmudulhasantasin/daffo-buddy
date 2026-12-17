@@ -45,11 +45,34 @@ def _enforce_rate_limit(bucket_key: str, max_hits: int, window_sec: float = 300.
 
 # ---- Discovery documents ----------------------------------------
 
+# ChatGPT only stores/uses a refresh token when the authorization server
+# advertises "offline_access" (and the client requests it). Without it,
+# ChatGPT loses access once the short-lived access token expires and the
+# user has to re-approve in Telegram. The token endpoint already issues
+# and rotates refresh tokens (30-day DB expiry); this makes clients ask
+# for one in the first place.
+_SUPPORTED_SCOPES = ("read", "offline_access")
+
+
+def _normalize_scopes(requested: Optional[str]) -> str:
+    """Keep only supported scopes from a client request (space/comma separated).
+
+    Falls back to "read" when nothing supported was requested. Callers that
+    omit the scope entirely get the Query default ("read offline_access").
+    """
+    granted: list[str] = []
+    for scope in (requested or "").replace(",", " ").split():
+        if scope in _SUPPORTED_SCOPES and scope not in granted:
+            granted.append(scope)
+    return " ".join(granted) if granted else "read"
+
+
 @router.get("/.well-known/oauth-protected-resource", include_in_schema=False)
 async def oauth_protected_resource():
     return {
         "resource": f"{PUBLIC_BASE_URL}/mcp",
         "authorization_servers": [f"{PUBLIC_BASE_URL}"],
+        "scopes_supported": list(_SUPPORTED_SCOPES),
     }
 
 
@@ -63,7 +86,7 @@ async def oauth_authorization_server():
         "grant_types_supported": ["authorization_code", "refresh_token"],
         "code_challenge_methods_supported": ["S256"],
         "response_types_supported": ["code"],
-        "scopes_supported": ["read"],
+        "scopes_supported": list(_SUPPORTED_SCOPES),
         "registration_endpoint": f"{PUBLIC_BASE_URL}/oauth/register",
     }
 
@@ -79,6 +102,7 @@ async def dynamic_client_registration(request: Request):
         "redirect_uris": body.get("redirect_uris", []),
         "grant_types": ["authorization_code", "refresh_token"],
         "token_endpoint_auth_method": "none",
+        "scope": "read offline_access",
     })
 
 
@@ -198,7 +222,7 @@ async def authorize_get(
     code_challenge_method: str = Query("S256"),
     client_id: str = Query("unknown"),
     redirect_uri: str = Query(...),
-    scope: str = Query("read"),
+    scope: str = Query("read offline_access"),
     response_type: str = Query("code"),
 ):
     if code_challenge_method != "S256":
@@ -208,7 +232,7 @@ async def authorize_get(
         code_challenge=code_challenge,
         client_id=client_id,
         redirect_uri=redirect_uri,
-        scope=scope,
+        scope=_normalize_scopes(scope),
     )
     client_name = client_id.replace("_", " ").title()
     return HTMLResponse(AUTHORIZE_PAGE.format(state=state, client_name=client_name))
