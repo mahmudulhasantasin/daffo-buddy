@@ -69,11 +69,11 @@ def skip_topic_keyboard() -> InlineKeyboardMarkup:
     return builder.as_markup()
 
 
-def oauth_approve_keyboard(state: str) -> InlineKeyboardMarkup:
-    """Sent to Telegram when an AI client requests access."""
+def oauth_approve_keyboard(session_id: str) -> InlineKeyboardMarkup:
+    """Sent to Telegram when an AI client requests access (uses 36-byte UUID to stay <=64B callback limit)."""
     builder = InlineKeyboardBuilder()
-    builder.button(text="✅ Allow Access",  callback_data=f"oauth_approve:{state}")
-    builder.button(text="❌ Deny",          callback_data=f"oauth_deny:{state}")
+    builder.button(text="✅ Allow Access",  callback_data=f"oauth_approve:{session_id}")
+    builder.button(text="❌ Deny",          callback_data=f"oauth_deny:{session_id}")
     builder.adjust(2)
     return builder.as_markup()
 

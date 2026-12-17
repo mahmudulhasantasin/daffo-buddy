@@ -287,6 +287,12 @@ def get_oauth_session(state: str) -> dict | None:
     return None if _oauth_session_expired(session) else session
 
 
+def get_oauth_session_by_id(session_id: str) -> dict | None:
+    db = _supabase()
+    result = db.table("oauth_sessions").select("*").eq("id", session_id).execute()
+    return result.data[0] if result.data else None
+
+
 def approve_oauth_session(state: str, user_id: str, knowledge_id: str, telegram_msg_id: int) -> dict:
     db = _supabase()
     code = secrets.token_urlsafe(32)

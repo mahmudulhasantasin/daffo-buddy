@@ -88,7 +88,7 @@ async def stream_telegram_file(telegram_file_id: str):
                 yield chunk
 
 
-async def send_oauth_approval_to_user(user_id_in_db: str, state: str, client_id: str) -> int:
+async def send_oauth_approval_to_user(user_id_in_db: str, session_id: str, client_id: str) -> int:
     """Send the Telegram Approve/Deny message to the user and return message_id."""
     telegram_id = repo.get_user_telegram_id(user_id_in_db)
     if telegram_id is None:
@@ -101,7 +101,7 @@ async def send_oauth_approval_to_user(user_id_in_db: str, state: str, client_id:
             f"<b>{client_name}</b> wants to access your Daffo Buddy files.\n\n"
             f"Tap <b>✅ Allow Access</b> to connect, or <b>❌ Deny</b> to reject."
         ),
-        reply_markup=oauth_approve_keyboard(state),
+        reply_markup=oauth_approve_keyboard(session_id),
         parse_mode="HTML",
     )
     return msg.message_id

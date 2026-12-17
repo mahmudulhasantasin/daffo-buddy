@@ -265,10 +265,10 @@ async def authorize_post(
             )
         )
 
-    # Notify Telegram user
+    # Notify Telegram user (pass 36-char session UUID so Telegram callback_data stays under 64 bytes)
     await send_oauth_approval_to_user(
         user_id_in_db=kb["owner_id"],
-        state=state,
+        session_id=session["id"],
         client_id=session["client_id"],
     )
     # Store knowledge_id in session for polling
